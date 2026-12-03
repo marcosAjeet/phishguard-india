@@ -113,6 +113,15 @@ export function AnalyzePage() {
   const [imagePreview, setImagePreview] = useState<string | null>(null);
   const [extractUrls, setExtractUrls] = useState(true);
   const [result, setResult] = useState<AnalysisResult | null>(null);
+  const [requestId, setRequestId] = useState<string | null>(null);
+  const [imageMeta, setImageMeta] = useState<{
+    qrDetected?: boolean;
+    ocrDetected?: boolean;
+    ocrText?: string | null;
+    decodedPayload?: string | null;
+    upiDetails?: { payee_vpa?: string; payee_name?: string; amount?: string; note?: string } | null;
+  } | null>(null);
+  const [feedbackSent, setFeedbackSent] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [copied, setCopied] = useState(false);
   const [isDragOver, setIsDragOver] = useState(false);
@@ -140,6 +149,9 @@ export function AnalyzePage() {
     mutationFn: (url: string) => api.analyzeUrl(url, true, true),
     onSuccess: (data) => {
       setResult(data.result);
+      setRequestId(data.request_id || null);
+      setImageMeta(null);
+      setFeedbackSent(null);
       toast.success(`Analysis complete: ${VERDICT_LABELS[data.result.verdict as keyof typeof VERDICT_LABELS] || data.result.verdict}`);
     },
     onError: (error: Error) => toast.error(error.message || 'Failed to analyze URL'),
@@ -150,6 +162,9 @@ export function AnalyzePage() {
     mutationFn: ({ text, extractUrls }: { text: string; extractUrls: boolean }) => api.analyzeMessage(text, extractUrls),
     onSuccess: (data) => {
       setResult(data.result);
+      setRequestId(data.request_id || null);
+      setImageMeta(null);
+      setFeedbackSent(null);
       toast.success(`Analysis complete: ${VERDICT_LABELS[data.result.verdict as keyof typeof VERDICT_LABELS] || data.result.verdict}`);
     },
     onError: (error: Error) => toast.error(error.message || 'Failed to analyze message'),
@@ -160,11 +175,32 @@ export function AnalyzePage() {
     mutationFn: (file: File) => api.analyzeImage(file),
     onSuccess: (data) => {
       setResult(data.result);
+      setRequestId(data.request_id || null);
+      setImageMeta({
+        qrDetected: data.qr_detected,
+        ocrDetected: data.ocr_detected,
+        ocrText: data.ocr_text,
+        decodedPayload: data.decoded_payload,
+        upiDetails: data.upi_details,
+      });
+      setFeedbackSent(null);
       const v = VERDICT_LABELS[data.result.verdict as keyof typeof VERDICT_LABELS] || data.result.verdict;
-      toast.success(data.qr_detected ? `QR code decoded: ${v}` : `Image analysis complete: ${v}`);
+      if (data.qr_detected) toast.success(`QR code decoded: ${v}`);
+      else if (data.ocr_detected) toast.success(`Screenshot OCR scanned: ${v}`);
+      else toast.success(`Image analysis complete: ${v}`);
     },
     onError: (error: Error) => toast.error(error.message || 'Failed to analyze image'),
     onSettled: () => setIsLoading(false),
+  });
+
+  const feedbackMutation = useMutation({
+    mutationFn: ({ reqId, label }: { reqId: string; label: 'safe' | 'suspicious' | 'phishing' }) =>
+      api.submitFeedback(reqId, label),
+    onSuccess: (data) => {
+      setFeedbackSent(data.true_label);
+      toast.success(`Feedback logged (${data.true_label}) for active-learning pipeline`);
+    },
+    onError: (error: Error) => toast.error(error.message || 'Failed to submit feedback'),
   });
 
   const handleExecute = useCallback(() => {
@@ -448,6 +484,48 @@ export function AnalyzePage() {
                         <Copy className="w-3.5 h-3.5" strokeWidth={1.5} />
                       </button>
                     </div>
+                    {imageMeta && (imageMeta.ocrDetected || imageMeta.upiDetails || imageMeta.decodedPayload) && (
+                      <div className="p-3 rounded-md bg-ink-lightRaised/60 dark:bg-ink-raised/60 border space-y-1.5 text-xs">
+                        {imageMeta.upiDetails && (
+                          <div className="font-mono">
+                            <span className="font-semibold">UPI Intent QR:</span> VPA `{imageMeta.upiDetails.payee_vpa || 'N/A'}`
+                            {imageMeta.upiDetails.amount ? ` · Rs ${imageMeta.upiDetails.amount}` : ''}
+                            {imageMeta.upiDetails.note ? ` · "${imageMeta.upiDetails.note}"` : ''}
+                          </div>
+                        )}
+                        {imageMeta.decodedPayload && !imageMeta.upiDetails && (
+                          <div className="font-mono truncate"><span className="font-semibold">QR Payload:</span> {imageMeta.decodedPayload}</div>
+                        )}
+                        {imageMeta.ocrDetected && imageMeta.ocrText && (
+                          <div><span className="font-semibold">Screenshot OCR Text:</span> <span className="font-mono text-ink-lightSecondary dark:text-ink-secondary">{imageMeta.ocrText}</span></div>
+                        )}
+                      </div>
+                    )}
+                    {requestId && (
+                      <div className="pt-1 flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <span className="text-ink-lightMuted dark:text-ink-muted">
+                          {feedbackSent ? `Analyst feedback recorded: ${feedbackSent}` : 'Verify verdict accuracy:'}
+                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            disabled={feedbackMutation.isPending || !!feedbackSent}
+                            onClick={() => feedbackMutation.mutate({ reqId: requestId, label: result.verdict })}
+                            className="px-2.5 py-1 rounded-md border bg-ink-lightCard dark:bg-ink-card hover:bg-ink-lightRaised dark:hover:bg-ink-raised disabled:opacity-50"
+                          >
+                            Accurate
+                          </button>
+                          <button
+                            type="button"
+                            disabled={feedbackMutation.isPending || !!feedbackSent}
+                            onClick={() => feedbackMutation.mutate({ reqId: requestId, label: result.verdict === 'safe' ? 'phishing' : 'safe' })}
+                            className="px-2.5 py-1 rounded-md border bg-ink-lightCard dark:bg-ink-card hover:bg-ink-lightRaised dark:hover:bg-ink-raised disabled:opacity-50"
+                          >
+                            {result.verdict === 'safe' ? 'FlagMissedThreat' : 'FlagFalsePositive'}
+                          </button>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 </div>
               </div>
