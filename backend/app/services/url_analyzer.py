@@ -1,0 +1,325 @@
+"""
+Static URL Analyzer (Student 1's 8 Clues + Student 2's Point-Based Scoring Table)
+"""
+import re
+from typing import Dict, List, Tuple
+from urllib.parse import urlparse
+
+from app.schemas.analysis import FiredRule, Severity, XAIAttributionItem
+from app.services.brand_protection import (
+    check_brand_in_subdomain_or_host,
+    check_threat_intel,
+    extract_host,
+    is_official_domain,
+    load_trusted_registry,
+)
+from app.services.ml_models import SENSITIVE_KEYWORDS, get_ml_models
+
+IP_RE = re.compile(r"^(?:\d{1,3}\.){3}\d{1,3}$")
+
+
+def analyze_url_heuristics(url: str, check_intel: bool = True) -> Dict:
+    """
+    Evaluate a URL statically without fetching it.
+    Returns rules, score, ML probability, brand status, and XAI attribution.
+    """
+    raw = url.strip()
+    parsed = urlparse(raw if "://" in raw else "http://" + raw)
+    host = extract_host(raw)
+    registry = load_trusted_registry()
+
+    rules: List[FiredRule] = []
+    xai: List[XAIAttributionItem] = []
+    points = 0.0
+    brands_detected: List[str] = []
+
+    official, verified_brand = is_official_domain(host)
+    if official and verified_brand:
+        brands_detected.append(verified_brand)
+        rules.append(
+            FiredRule(
+                rule_id="OFFICIAL_BRAND_VERIFIED",
+                name="Official Regulatory / Brand Domain Verified",
+                severity=Severity.INFO,
+                weight=-40.0,
+                description=f"Authenticated official institutional domain for {verified_brand}.",
+                matched_value=host,
+            )
+        )
+        xai.append(
+            XAIAttributionItem(
+                name="Official Institutional Registry",
+                category="trust",
+                impact=-0.40,
+                description=f"Verified legitimate domain for {verified_brand}.",
+                evidence=host,
+            )
+        )
+        points -= 40.0
+
+    # Threat intel lookup
+    intel_match = check_threat_intel(raw, host) if (check_intel and not official) else None
+    if intel_match:
+        rules.append(
+            FiredRule(
+                rule_id="THREAT_INTEL_HIT",
+                name="Known Malicious Threat Feed Match",
+                severity=Severity.CRITICAL,
+                weight=45.0,
+                description=f"Matched indicator in {intel_match['feed']}.",
+                matched_value=intel_match["indicator"],
+            )
+        )
+        xai.append(
+            XAIAttributionItem(
+                name="Threat Feed Hit",
+                category="threat",
+                impact=0.45,
+                description=f"Indicator listed in {intel_match['feed']}.",
+                evidence=intel_match["indicator"],
+            )
+        )
+        points += 45.0
+
+    # 1. Raw IP address (+25)
+    if IP_RE.match(host):
+        rules.append(
+            FiredRule(
+                rule_id="URL_RAW_IP",
+                name="Raw IP Address Host",
+                severity=Severity.HIGH,
+                weight=25.0,
+                description="This link uses a raw IP address instead of a registered domain name.",
+                matched_value=host,
+            )
+        )
+        xai.append(
+            XAIAttributionItem(
+                name="Raw IP Address",
+                category="threat",
+                impact=0.25,
+                description="URL uses a numeric IP address instead of a domain name.",
+                evidence=host,
+            )
+        )
+        points += 25.0
+
+    # 2. Brand impersonation in unauthorized domain/subdomain (+25)
+    spoofed_kw = check_brand_in_subdomain_or_host(host, raw)
+    favicon_mismatch = False
+    if spoofed_kw:
+        favicon_mismatch = True
+        brands_detected.append(spoofed_kw.upper())
+        rules.append(
+            FiredRule(
+                rule_id="URL_BRAND_IMPERSONATION",
+                name="Brand Impersonation in Unauthorized Domain",
+                severity=Severity.CRITICAL,
+                weight=25.0,
+                description=f"Brand keyword '{spoofed_kw}' appears on an unauthorized domain.",
+                matched_value=f"{spoofed_kw} -> {host}",
+            )
+        )
+        xai.append(
+            XAIAttributionItem(
+                name="Brand Impersonation",
+                category="threat",
+                impact=0.25,
+                description=f"Mimics '{spoofed_kw}' on unauthorized host '{host}'.",
+                evidence=host,
+            )
+        )
+        points += 25.0
+
+    # 3. Punycode / homograph (+25)
+    if "xn--" in host:
+        rules.append(
+            FiredRule(
+                rule_id="URL_PUNYCODE",
+                name="Punycode / Homograph Domain",
+                severity=Severity.CRITICAL,
+                weight=25.0,
+                description="Domain uses xn-- encoded characters that can mimic legitimate letters.",
+                matched_value=host,
+            )
+        )
+        points += 25.0
+
+    # 4. Deceptive @ symbol (+20)
+    if "@" in raw:
+        rules.append(
+            FiredRule(
+                rule_id="URL_AT_SYMBOL",
+                name="Deceptive '@' Symbol in URL",
+                severity=Severity.HIGH,
+                weight=20.0,
+                description="The '@' symbol can hide the real destination website.",
+                matched_value="@",
+            )
+        )
+        points += 20.0
+
+    # 5. Risky TLD (+20)
+    tld = host.rsplit(".", 1)[-1] if "." in host else ""
+    if tld in set(registry.get("risky_tlds", [])):
+        rules.append(
+            FiredRule(
+                rule_id="URL_RISKY_TLD",
+                name="High-Risk Top-Level Domain",
+                severity=Severity.HIGH,
+                weight=20.0,
+                description=f"Uses '.{tld}', a domain ending frequently abused in scam campaigns.",
+                matched_value=f".{tld}",
+            )
+        )
+        xai.append(
+            XAIAttributionItem(
+                name="High-Risk TLD",
+                category="threat",
+                impact=0.20,
+                description=f"Domain ending '.{tld}' is commonly used in disposable phishing sites.",
+                evidence=f".{tld}",
+            )
+        )
+        points += 20.0
+
+    # 6. URL Shortener (+20)
+    if host in set(registry.get("url_shorteners", [])):
+        rules.append(
+            FiredRule(
+                rule_id="URL_SHORTENER",
+                name="Shortened URL Obfuscation",
+                severity=Severity.MEDIUM,
+                weight=20.0,
+                description="Shortened URL hides the final destination website.",
+                matched_value=host,
+            )
+        )
+        points += 20.0
+
+    # 7. Sensitive KYC/login keywords (+15) — skipped if verified official domain
+    matched_kws = [kw for kw in SENSITIVE_KEYWORDS if kw in raw.lower()]
+    if matched_kws and not official:
+        rules.append(
+            FiredRule(
+                rule_id="URL_SENSITIVE_KEYWORDS",
+                name="Sensitive Verification Keywords",
+                severity=Severity.MEDIUM,
+                weight=15.0,
+                description="URL contains sensitive verification or credential keywords.",
+                matched_value=", ".join(matched_kws[:4]),
+            )
+        )
+        xai.append(
+            XAIAttributionItem(
+                name="Verification Keywords",
+                category="threat",
+                impact=0.15,
+                description="Contains sensitive words commonly used in phishing URLs.",
+                evidence=", ".join(matched_kws[:4]),
+            )
+        )
+        points += 15.0
+
+    # 8. Missing HTTPS (+15)
+    if parsed.scheme.lower() == "http" and not official:
+        rules.append(
+            FiredRule(
+                rule_id="URL_NO_HTTPS",
+                name="Unencrypted HTTP Link",
+                severity=Severity.MEDIUM,
+                weight=15.0,
+                description="This link uses unencrypted HTTP instead of HTTPS.",
+                matched_value="http://",
+            )
+        )
+        xai.append(
+            XAIAttributionItem(
+                name="Missing HTTPS",
+                category="threat",
+                impact=0.15,
+                description="Connection is not encrypted with TLS/HTTPS.",
+                evidence="http://",
+            )
+        )
+        points += 15.0
+    elif parsed.scheme.lower() == "https":
+        xai.append(
+            XAIAttributionItem(
+                name="HTTPS Transport",
+                category="trust",
+                impact=-0.10,
+                description="URL specifies encrypted HTTPS transport.",
+                evidence="https://",
+            )
+        )
+
+    # 9. Excessive dots (+15)
+    if host.count(".") >= 4 and not official:
+        rules.append(
+            FiredRule(
+                rule_id="URL_MANY_DOTS",
+                name="Excessive Subdomain Depth",
+                severity=Severity.MEDIUM,
+                weight=15.0,
+                description="Hostname has 4 or more dots, indicating deep subdomain nesting.",
+                matched_value=f"{host.count('.')} dots",
+            )
+        )
+        points += 15.0
+
+    # 10. Long URL (+10)
+    if len(raw) > 75 and not official:
+        rules.append(
+            FiredRule(
+                rule_id="URL_LONG_LENGTH",
+                name="Unusually Long URL",
+                severity=Severity.LOW,
+                weight=10.0,
+                description="URL exceeds 75 characters, which can obscure deceptive parameters.",
+                matched_value=f"{len(raw)} chars",
+            )
+        )
+        points += 10.0
+
+    # 11. Excessive hyphens (+10)
+    if host.count("-") >= 3 and not official:
+        rules.append(
+            FiredRule(
+                rule_id="URL_MANY_HYPHENS",
+                name="Multiple Hyphens in Domain",
+                severity=Severity.LOW,
+                weight=10.0,
+                description="Domain uses 3 or more hyphens to mimic an official brand.",
+                matched_value=f"{host.count('-')} hyphens",
+            )
+        )
+        points += 10.0
+
+    models = get_ml_models()
+    ml_prob, top_features = models.predict_url_prob(raw)
+
+    if official:
+        final_score = 0
+    else:
+        heuristic_score = max(0.0, min(100.0, points))
+        ml_score = ml_prob * 100.0
+        # Hybrid score: 65% deterministic rules + 35% ML classifier (with intel override)
+        combined = 0.65 * heuristic_score + 0.35 * ml_score
+        if intel_match:
+            combined = max(combined, 90.0)
+        final_score = int(round(max(0.0, min(100.0, combined))))
+
+    return {
+        "score": final_score,
+        "ml_prob": ml_prob,
+        "rules": rules,
+        "top_features": top_features,
+        "xai": xai,
+        "intel_match": intel_match,
+        "official_verified": official,
+        "verified_brand_name": verified_brand,
+        "favicon_mismatch": favicon_mismatch,
+        "brands": list(dict.fromkeys(brands_detected)),
+        "host": host,
+    }

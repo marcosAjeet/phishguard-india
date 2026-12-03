@@ -1,0 +1,57 @@
+{
+  "regulatory_suffixes": [
+    ".bank.in",
+    ".gov.in",
+    ".nic.in",
+    ".ac.in",
+    ".edu.in",
+    ".res.in",
+    ".sbi"
+  ],
+  "official_brands": {
+    "SBI": ["sbi.co.in", "onlinesbi.sbi", "onlinesbi.sbi.bank.in", "bank.sbi", "sbicard.com"],
+    "HDFC Bank": ["hdfcbank.com", "hdfc.bank.in", "hdfcbank.co.in"],
+    "ICICI Bank": ["icicibank.com", "icici.bank.in"],
+    "Axis Bank": ["axisbank.com", "axis.bank.in"],
+    "Kotak Mahindra Bank": ["kotak.com", "kotak.bank.in"],
+    "Punjab National Bank": ["pnbindia.in", "pnb.bank.in"],
+    "Bank of Baroda": ["bankofbaroda.in", "bobibanking.com"],
+    "Paytm": ["paytm.com", "paytmbank.com"],
+    "PhonePe": ["phonepe.com"],
+    "Google Pay": ["pay.google.com", "google.com"],
+    "BHIM / NPCI": ["npci.org.in", "bhimupi.org.in"],
+    "India Post": ["indiapost.gov.in"],
+    "Income Tax India": ["incometax.gov.in", "incometaxindia.gov.in"],
+    "UIDAI / Aadhaar": ["uidai.gov.in", "myaadhaar.uidai.gov.in"],
+    "IRCTC": ["irctc.co.in"],
+    "BESCOM": ["bescom.karnataka.gov.in"],
+    "TCS": ["tcs.com"],
+    "Infosys": ["infosys.com"],
+    "Google": ["google.com", "accounts.google.com"],
+    "PayPay": ["paypay.ne.jp"]
+  },
+  "brand_keywords": [
+    "sbi", "onlinesbi", "yono", "hdfc", "icici", "axis", "kotak", "pnb",
+    "paytm", "phonepe", "gpay", "bhim", "upi", "npci",
+    "indiapost", "bluedart", "delhivery", "dtdc",
+    "bescom", "msedcl", "tatapower", "igl", "uidai", "aadhaar", "incometax", "irctc",
+    "paypay", "amazon", "flipkart", "tcs", "infosys"
+  ],
+  "risky_tlds": [
+    "xyz", "top", "tk", "ml", "ga", "cf", "gq", "buzz", "click", "work", "loan", "win", "icu", "vip", "cyou"
+  ],
+  "url_shorteners": [
+    "bit.ly", "tinyurl.com", "t.co", "cutt.ly", "rb.gy", "is.gd", "ow.ly", "buff.ly", "shorturl.at"
+  ],
+  "known_malicious_indicators": [
+    "paypay.security-check.xyz",
+    "indiapost-parcel-tracking-update.in",
+    "sbi-kyc-update.top",
+    "hdfc-kyc-verify.xyz",
+    "phonepe-reward.click",
+    "igl-bill-desk.xyz",
+    "tcs-careers-portal-india.top",
+    "parivahan-echallan-pay.xyz",
+    "sbi-rewards-redeem.buzz"
+  ]
+}
