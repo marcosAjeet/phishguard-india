@@ -1,0 +1,107 @@
+"""
+Analysis Endpoints (URL, Message, Image/QR, Batch)
+"""
+import json
+import uuid
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from sqlalchemy.orm import Session
+
+from app.db.models import ScanHistory
+from app.db.session import get_db
+from app.schemas.analysis import (
+    AnalyzeResponse,
+    BatchAnalyzeRequest,
+    BatchAnalyzeResponse,
+    BatchItemResult,
+    ImageAnalyzeResponse,
+    MessageAnalyzeRequest,
+    UrlAnalyzeRequest,
+)
+from app.services.analyzer import analyze_image, analyze_message, analyze_url
+from app.services.masking import mask_pii
+
+router = APIRouter()
+
+
+def _save_scan(db: Session, request_id: str, analysis_type: str, raw_input: str, result) -> None:
+    record = ScanHistory(
+        request_id=request_id,
+        analysis_type=analysis_type,
+        input_hash=result.input_hash,
+        input_preview=mask_pii(raw_input),
+        verdict=result.verdict.value,
+        risk_score=result.risk_score,
+        confidence=result.confidence,
+        scam_subtype=result.scam_subtype,
+        brands_json=json.dumps(result.extracted_entities.brands),
+        processing_time_ms=result.processing_time_ms,
+    )
+    db.add(record)
+    db.commit()
+
+
+@router.post("/analyze/url", response_model=AnalyzeResponse)
+def analyze_url_endpoint(payload: UrlAnalyzeRequest, db: Session = Depends(get_db)):
+    if not payload.url.strip():
+        raise HTTPException(status_code=422, detail="URL cannot be empty")
+    req_id = str(uuid.uuid4())
+    result = analyze_url(payload.url, check_threat_intel=payload.check_threat_intel)
+    if payload.save_history:
+        _save_scan(db, req_id, "url", payload.url, result)
+    return AnalyzeResponse(request_id=req_id, result=result)
+
+
+@router.post("/analyze/message", response_model=AnalyzeResponse)
+def analyze_message_endpoint(payload: MessageAnalyzeRequest, db: Session = Depends(get_db)):
+    if not payload.text.strip():
+        raise HTTPException(status_code=422, detail="Message text cannot be empty")
+    req_id = str(uuid.uuid4())
+    result = analyze_message(payload.text, extract_urls=payload.extract_urls)
+    if payload.save_history:
+        _save_scan(db, req_id, "message", payload.text, result)
+    return AnalyzeResponse(request_id=req_id, result=result)
+
+
+@router.post("/analyze/image", response_model=ImageAnalyzeResponse)
+async def analyze_image_endpoint(file: UploadFile = File(...), db: Session = Depends(get_db)):
+    content = await file.read()
+    if not content:
+        raise HTTPException(status_code=422, detail="Uploaded image file is empty")
+    req_id = str(uuid.uuid4())
+    qr_detected, decoded_payload, result = analyze_image(content, filename=file.filename or "upload.png")
+    preview = decoded_payload or f"[Image: {file.filename}]"
+    _save_scan(db, req_id, "image", preview, result)
+    return ImageAnalyzeResponse(
+        request_id=req_id,
+        qr_detected=qr_detected,
+        decoded_payload=decoded_payload,
+        result=result,
+    )
+
+
+@router.post("/analyze/batch", response_model=BatchAnalyzeResponse)
+def analyze_batch_endpoint(payload: BatchAnalyzeRequest, db: Session = Depends(get_db)):
+    results = []
+    successful = 0
+    failed = 0
+    for idx, item in enumerate(payload.items):
+        if item.url and item.url.strip():
+            res = analyze_url(item.url.strip())
+            _save_scan(db, str(uuid.uuid4()), "url", item.url.strip(), res)
+            results.append(BatchItemResult(index=idx, input=item.url, analysis_type="url", result=res))
+            successful += 1
+        elif item.message and item.message.strip():
+            res = analyze_message(item.message.strip())
+            _save_scan(db, str(uuid.uuid4()), "message", item.message.strip(), res)
+            results.append(BatchItemResult(index=idx, input=item.message, analysis_type="message", result=res))
+            successful += 1
+        else:
+            results.append(BatchItemResult(index=idx, input="", analysis_type="url", error="Empty item"))
+            failed += 1
+
+    return BatchAnalyzeResponse(
+        total=len(payload.items),
+        successful=successful,
+        failed=failed,
+        results=results,
+    )
