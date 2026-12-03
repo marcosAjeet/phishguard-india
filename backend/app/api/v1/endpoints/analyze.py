@@ -1,11 +1,13 @@
 """
 Analysis Endpoints (URL, Message, Image/QR, Batch)
+Includes upload size/type validation and single-transaction batch persistence.
 """
 import json
 import uuid
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.db.models import ScanHistory
 from app.db.session import get_db
 from app.schemas.analysis import (
@@ -23,8 +25,8 @@ from app.services.masking import mask_pii
 router = APIRouter()
 
 
-def _save_scan(db: Session, request_id: str, analysis_type: str, raw_input: str, result) -> None:
-    record = ScanHistory(
+def _build_scan_record(request_id: str, analysis_type: str, raw_input: str, result) -> ScanHistory:
+    return ScanHistory(
         request_id=request_id,
         analysis_type=analysis_type,
         input_hash=result.input_hash,
@@ -36,7 +38,10 @@ def _save_scan(db: Session, request_id: str, analysis_type: str, raw_input: str,
         brands_json=json.dumps(result.extracted_entities.brands),
         processing_time_ms=result.processing_time_ms,
     )
-    db.add(record)
+
+
+def _save_scan(db: Session, request_id: str, analysis_type: str, raw_input: str, result) -> None:
+    db.add(_build_scan_record(request_id, analysis_type, raw_input, result))
     db.commit()
 
 
@@ -64,9 +69,15 @@ def analyze_message_endpoint(payload: MessageAnalyzeRequest, db: Session = Depen
 
 @router.post("/analyze/image", response_model=ImageAnalyzeResponse)
 async def analyze_image_endpoint(file: UploadFile = File(...), db: Session = Depends(get_db)):
-    content = await file.read()
+    if file.content_type and not file.content_type.startswith("image/"):
+        raise HTTPException(status_code=422, detail="File must be an image (PNG, JPG, WEBP)")
+
+    content = await file.read(settings.MAX_IMAGE_BYTES + 1)
     if not content:
         raise HTTPException(status_code=422, detail="Uploaded image file is empty")
+    if len(content) > settings.MAX_IMAGE_BYTES:
+        raise HTTPException(status_code=413, detail="Image exceeds 5 MB limit")
+
     req_id = str(uuid.uuid4())
     qr_detected, decoded_payload, result = analyze_image(content, filename=file.filename or "upload.png")
     preview = decoded_payload or f"[Image: {file.filename}]"
@@ -82,22 +93,31 @@ async def analyze_image_endpoint(file: UploadFile = File(...), db: Session = Dep
 @router.post("/analyze/batch", response_model=BatchAnalyzeResponse)
 def analyze_batch_endpoint(payload: BatchAnalyzeRequest, db: Session = Depends(get_db)):
     results = []
+    records = []
     successful = 0
     failed = 0
+
     for idx, item in enumerate(payload.items):
         if item.url and item.url.strip():
-            res = analyze_url(item.url.strip())
-            _save_scan(db, str(uuid.uuid4()), "url", item.url.strip(), res)
+            raw = item.url.strip()
+            res = analyze_url(raw)
+            records.append(_build_scan_record(str(uuid.uuid4()), "url", raw, res))
             results.append(BatchItemResult(index=idx, input=item.url, analysis_type="url", result=res))
             successful += 1
         elif item.message and item.message.strip():
-            res = analyze_message(item.message.strip())
-            _save_scan(db, str(uuid.uuid4()), "message", item.message.strip(), res)
+            raw = item.message.strip()
+            res = analyze_message(raw)
+            records.append(_build_scan_record(str(uuid.uuid4()), "message", raw, res))
             results.append(BatchItemResult(index=idx, input=item.message, analysis_type="message", result=res))
             successful += 1
         else:
             results.append(BatchItemResult(index=idx, input="", analysis_type="url", error="Empty item"))
             failed += 1
+
+    # Single atomic database transaction for the entire batch
+    if records:
+        db.add_all(records)
+        db.commit()
 
     return BatchAnalyzeResponse(
         total=len(payload.items),

@@ -3,7 +3,7 @@ PhishGuard India — Application Configuration
 """
 from pathlib import Path
 from typing import List
-from pydantic_settings import BaseSettings
+from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
@@ -24,13 +24,16 @@ class Settings(BaseSettings):
         "http://127.0.0.1:5173",
     ]
 
-    # Risk score thresholds (Student 6 spec: 0-30 Safe, 31-60 Suspicious, 61-100 Phishing)
+    # Risk score thresholds (0-30 Safe, 31-60 Suspicious, 61-100 Phishing)
     SAFE_MAX_SCORE: int = 30
     SUSPICIOUS_MAX_SCORE: int = 60
 
-    class Config:
-        env_file = ".env"
-        extra = "ignore"
+    # Reliability & abuse guardrails
+    MAX_IMAGE_BYTES: int = 5 * 1024 * 1024  # 5 MB upload ceiling
+    RATE_LIMIT_REQUESTS: int = 120
+    RATE_LIMIT_WINDOW_SEC: int = 60
+
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
 
 settings = Settings()

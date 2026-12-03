@@ -1,6 +1,5 @@
 """
 PhishGuard India — Main FastAPI Application Entry Point
-Supports both /api/v1/* routes and Capstone SRS aliases (/analyze-url, /analyze-text, /history).
 """
 import sys
 from pathlib import Path
@@ -10,17 +9,22 @@ if _backend_dir not in sys.path:
     sys.path.insert(0, _backend_dir)
 
 from contextlib import asynccontextmanager
-from fastapi import Depends, FastAPI
+import structlog
+from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 
 from app.api.v1.endpoints.analyze import analyze_message_endpoint, analyze_url_endpoint
 from app.api.v1.endpoints.history import list_history
 from app.api.v1.router import api_router
 from app.core.config import settings
+from app.core.middleware import ObservabilityAndSecurityMiddleware
 from app.db.session import get_db, init_db
 from app.schemas.analysis import MessageAnalyzeRequest, UrlAnalyzeRequest
 from app.services.ml_models import get_ml_models
+
+logger = structlog.get_logger("phishguard.main")
 
 
 @asynccontextmanager
@@ -39,6 +43,7 @@ def create_app() -> FastAPI:
         lifespan=lifespan,
     )
 
+    app.add_middleware(ObservabilityAndSecurityMiddleware)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.CORS_ORIGINS,
@@ -47,13 +52,27 @@ def create_app() -> FastAPI:
         allow_headers=["*"],
     )
 
+    @app.exception_handler(Exception)
+    async def unhandled_exception_handler(request: Request, exc: Exception):
+        req_id = getattr(request.state, "request_id", "unknown")
+        logger.error("unhandled_exception", request_id=req_id, error=str(exc))
+        return JSONResponse(
+            status_code=500,
+            content={
+                "error": {
+                    "code": "INTERNAL_SERVER_ERROR",
+                    "message": "An unexpected internal error occurred.",
+                    "request_id": req_id,
+                }
+            },
+        )
+
     app.include_router(api_router, prefix="/api/v1")
 
     @app.get("/health")
     def health():
         return {"status": "ok", "version": settings.APP_VERSION}
 
-    # Capstone Brief compatibility aliases (Student 4)
     @app.post("/analyze-url")
     def compat_analyze_url(payload: UrlAnalyzeRequest, db: Session = Depends(get_db)):
         return analyze_url_endpoint(payload, db)

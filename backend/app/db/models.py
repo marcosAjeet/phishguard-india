@@ -1,8 +1,8 @@
 """
-SQLite Scan History Model (Student 3 — Shashi Ranjan Kumar)
+SQLite Scan History Model with Composite Indexes
 """
 from datetime import datetime, timezone
-from sqlalchemy import Column, DateTime, Float, Integer, String, Text
+from sqlalchemy import Column, DateTime, Float, Index, Integer, String, Text
 from app.db.base import Base
 
 
@@ -21,3 +21,8 @@ class ScanHistory(Base):
     brands_json = Column(Text, nullable=True)  # JSON list of detected brands
     processing_time_ms = Column(Integer, nullable=False, default=0)
     created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc), nullable=False, index=True)
+
+    __table_args__ = (
+        Index("ix_scan_verdict_created", "verdict", "created_at"),
+        Index("ix_scan_type_created", "analysis_type", "created_at"),
+    )
