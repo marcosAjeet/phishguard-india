@@ -22,10 +22,100 @@ id,text,label,scam_subtype,language
 21,"Part-time WFH job! Earn Rs 2500 to 5000 daily liking YouTube videos. Join Telegram group now for instant payout.",phishing,job_wfh,en
 22,"Aapka ICICI bank account aaj raat band ho jayega. Turant PAN aur KYC update karein at http://icici-rekyc-alert.top",phishing,kyc_bank_block,hinglish
 23,"URGENT: Your IGL piped gas connection will be cut off today due to unpaid bill. Pay immediately at http://igl-bill-desk.xyz/pay",phishing,electricity_bill,en
-24,"KBC Winner! Aapne jeeta hai Rs 25,00,000 lottery prize. Send processing fee immediately to claim reward amount.",phishing,upi_refund_collect,hinglish
+24,"KBC Winner! Aapne jeeta hai Rs 25,00,000 lottery prize. Send processing fee immediately to claim reward amount.",phishing,lottery_kbc,hinglish
 25,"Selected for TCS Software Trainee! Pay Rs 2,500 refundable laptop security deposit before 5 PM at http://tcs-careers-portal-india.top/offer",phishing,job_wfh,en
 26,"Airtel KYC Alert: Your SIM card will be deactivated in 3 hours. Share 6-digit OTP to customer executive urgently.",phishing,otp_theft,en
 27,"Refund Approved: Scan this QR code and enter your UPI PIN to receive Rs 3,500 failed transaction reversal.",phishing,upi_refund_collect,en
 28,"TRAI Notice: Your mobile number is flagged for illegal calls and will be blocked. Press 9 to verify Aadhaar now.",suspicious,otp_theft,en
 29,"FedEx Mumbai Customs: Parcel containing illegal items seized. Connect on Skype immediately to avoid arrest warrant.",phishing,fake_courier_post,en
 30,"Bank Manager calling: Your PAN card expired in YONO app. Forward verification OTP SMS right away to prevent freeze.",phishing,otp_theft,en
+31,"Kotak Mahindra Bank: Rs 4,500 credited to A/c XX8812 via IMPS Ref 4192837465. Available bal Rs 28,450.",safe,benign,en
+32,"PNB Alert: 319402 is your One Time Password for debit card transaction of Rs 649 at BigBasket.",safe,benign,en
+33,"NPCI UPI: Mandate for Rs 499 towards OTT Subscription approved successfully using UPI AutoPay.",safe,benign,en
+34,"CDSL E-Voting: Your demat transaction summary for November 2026 is ready in MyEasi portal.",safe,benign,en
+35,"Airtel Thanks: Your broadband plan bill of Rs 943 is paid. Next billing cycle starts on 05 Jan 2027.",safe,benign,en
+36,"RBI Ombudsman: Acknowledge grievance complaint #RBI2026009812. Track status on cms.rbi.org.in.",safe,benign,en
+37,"Flipkart Order #OD431982012 shipped via Ekart Logistics. Check order timeline in Flipkart app.",safe,benign,en
+38,"SBI Mutual Fund: Purchase confirmation for Rs 2,000 in Nifty 50 Index Fund under folio XX9102.",safe,benign,en
+39,"FASTag Alert: Rs 85 deducted at Kherki Daula Toll Plaza. Current wallet balance is Rs 615.",safe,benign,en
+40,"Parivahan: Driving Licence renewal application #DL202600112 verified at RTO counter.",safe,benign,en
+41,"Zomato Order confirmed! Expected delivery in 26 minutes. No PIN or advance QR scan required.",safe,benign,en
+42,"LIC India: Renewal premium receipt for Policy XX301920 paid on licindia.in is available for download.",safe,benign,en
+43,"Passport Seva: Appointment confirmed at PSK Bengaluru for 12-12-2026 at 10:30 AM.",safe,benign,en
+44,"BSE Alert: Equity delivery trade for 5 shares executed cleanly under client code AB1029.",safe,benign,en
+45,"MSEB Mahavitaran: Official meter reading recorded for consumer 1700912839. View bill on mahadiscom.in.",safe,benign,en
+46,"Canara Bank: Cheque No 004129 cleared for Rs 12,000 today. Contact branch if not initiated by you.",safe,benign,en
+47,"Swiggy Instamart: Cashback coupon of Rs 50 applied automatically at checkout without entering UPI PIN.",safe,benign,en
+48,"Indian Railways: Ticket cancellation refund of Rs 1,180 initiated to source bank account within 3-5 days.",safe,benign,en
+49,"Google Security Alert: New sign-in on Windows device reviewed. Manage devices at myaccount.google.com.",safe,benign,en
+50,"DigiLocker: Your PAN verification record has been fetched successfully upon your consent request.",safe,benign,en
+51,"NSDL e-Gov: e-PAN PDF dispatched to your registered email. Open using your date of birth password.",safe,benign,en
+52,"Indane Gas: Booking reference #IN981234 confirmed for domestic LPG cylinder refill.",safe,benign,en
+53,"SEBI Investor Awareness: Never trust WhatsApp stock tips guaranteeing fixed daily returns.",safe,benign,en
+54,"HDFC Ergo: Health insurance policy renewed for FY 2026-27. Cashless card ready in official portal.",safe,benign,en
+55,"CoWIN / U-WIN: Immunization certificate updated and downloadable from official gov portal.",safe,benign,en
+56,"Union Bank: Monthly SMS alert charge Rs 18.00 debited for Q3 maintenance as per schedule.",safe,benign,en
+57,"PhonePe Receipt: Paid Rs 140 to Metro Rail Transit safely. Check transaction history inside PhonePe.",safe,benign,en
+58,"Bank of Baroda: Your bob World registration completed successfully. Never share MPIN with staff.",safe,benign,en
+59,"Naukri.com: 3 recruiters viewed your software engineer profile this week. Sign in on naukri.com.",safe,benign,en
+60,"ESIC Portal: Monthly medical contribution record updated on official esic.gov.in dashboard.",safe,benign,en
+61,"URGENT SBI Notice: Your YONO K.Y.C expired today. Click http://sbi-yono-k-y-c.xyz/login or account freeze!",phishing,kyc_bank_block,en
+62,"HDFC Re-KYC Alert: P4N verification pending. Update in 30 mins at https://hdfcbnk-kyc-portal.top/verify",phishing,kyc_bank_block,en
+63,"ICICI Security: Aapka debit card aaj raat 11 baje block hoga. Turant OTP aur PIN verify karein: http://bit.ly/icici-unblock",phishing,kyc_bank_block,hinglish
+64,"Axis Bank Reward Points Rs 8,450 expiring today! Redeem instant cash by approving collect at http://axis-reward-claim.click",phishing,upi_refund_collect,en
+65,"PhonePe Error Refund: Rs 2,999 stuck due to server issue. Scan attached QR and enter UPI PIN to get cashback back.",phishing,upi_refund_collect,en
+66,"GPay Lucky Draw Winner! Aapne Rs 9,500 cashback jeeta hai. Turant UPI PIN daalkar claim karein.",phishing,upi_refund_collect,hinglish
+67,"Paytm Wallet KYC suspended! Your Rs 14,200 balance will freeze today. Call helpline 9123456780 right away.",phishing,kyc_bank_block,en
+68,"TATA Power Alert: Disconnection team visiting tonight at 8 PM due to bill not updated. Pay via http://tatapower-quickpay.top",phishing,electricity_bill,en
+69,"MSEDCL Bill Warning: Bijli connection aaj raat kat jayega. Turant 9811223344 par power officer se baat karein.",phishing,electricity_bill,hinglish
+70,"BSES Rajdhani Notice: Meter smart update failed. Download support AnyDesk APK at http://bses-update.buzz to avoid cut off.",phishing,electricity_bill,en
+71,"BlueDart Express: Shipment held at hub for Rs 49 customs re-delivery fee. Pay using card at http://bluedart-reschedule.xyz",phishing,fake_courier_post,en
+72,"Delhivery Tracking: Wrong pincode found on your COD parcel. Update address urgently at http://delhivery-track-in.click",phishing,fake_courier_post,en
+73,"Mumbai Cyber Police Warrant: Illegal courier parcel detected with Aadhaar. Join video call immediately or face arrest.",phishing,fake_courier_post,en
+74,"Parivahan E-Challan Pending: Rs 2,000 traffic fine overdue. Pay within 24 hours at http://echallan-parivahan-in.top to avoid court notice.",phishing,parcel_echallan,en
+75,"Income Tax Refund Approved: Rs 18,640 ready for NEFT transfer. Enter netbanking credentials at http://incometax-refund-gov.xyz",phishing,parcel_echallan,en
+76,"PM Kisan Yojana Bonus: Rs 6,000 installment pending verification. Submit Aadhaar & OTP at http://pmkisan-claim-bonus.top",phishing,otp_theft,en
+77,"Work From Home Daily Payout! Rate hotels on Google Maps and earn Rs 3,000 to 8,000 per day. Message @hr_desk on Telegram.",phishing,job_wfh,en
+78,"Amazon India Remote Hiring: Earn Rs 4,500 daily completing simple prepaid tasks. Deposit Rs 1,000 to unlock VIP tier.",phishing,job_wfh,en
+79,"VIP Nifty BankNifty Insider Group: Guaranteed 200% weekly returns! Double your capital in 48 hours via SEBI-free trading.",phishing,investment_crypto,en
+80,"Crypto Arbitrage Bot Offer: Invest Rs 5,000 and withdraw Rs 25,000 profit daily. Join WhatsApp VIP channel now.",phishing,investment_crypto,en
+81,"Instant Loan Approved Rs 1,50,000 zero CIBIL check! Install CashFast APK and grant contacts permission for payout.",phishing,loan_app_threats,en
+82,"FINAL RECOVERY NOTICE: Legal notice issued and photos will be leaked to all contacts unless loan Rs 12,000 repaid in 2 hours.",phishing,loan_app_threats,en
+83,"SBI Branch Manager calling: Your NetBanking MPIN expired today. Call 9876501234 immediately; do not share OTP with strangers.",phishing,otp_theft,en
+84,"Kotak Account Blocked: Call 8899776655 urgently within 1 hour for re-KYC verification. Do not share OTP with anyone else.",phishing,kyc_bank_block,en
+85,"Kaun Banega Crorepati WhatsApp Prize: Apko mila hai Rs 25 Lakh Jio KBC lottery! Contact Rana Pratap on +919820011223.",phishing,lottery_kbc,hinglish
+86,"WhatsApp Lucky Draw 2026: You won a Mahindra Thar + Rs 5,00,000 reward! Pay Rs 4,900 GST processing fee now.",phishing,lottery_kbc,en
+87,"HDFC Sky Stock Alert: Institutional block deal open! Join private wealth desk before market close today.",suspicious,investment_crypto,en
+88,"UIDAI Notice: Aapka Aadhaar biometrics lock ho raha hai. Update karne ke liye turant link kholein http://uidai-update-kyc.xyz",phishing,kyc_bank_block,hinglish
+89,"PNB Alert: Suspicious Rs 49,999 transaction triggered hold. Cancel transaction now by entering ATM PIN at http://pnb-cancel-txn.top",phishing,otp_theft,en
+90,"FASTag KYC Suspended: Blacklist warning for vehicle. Complete instant verification at http://fastag-kyc-nhai.xyz/update",phishing,kyc_bank_block,en
+91,"LIC Bonus Payout Alert: Unclaimed policy maturity Rs 85,000 ready. Send Aadhaar front/back photo on WhatsApp right away.",suspicious,upi_refund_collect,en
+92,"Jio 5G Free Recharge Offer: Get 3 months free unlimited data! Share with 10 WhatsApp groups and enter mobile OTP at http://jio-free-claim.click",phishing,otp_theft,en
+93,"Canara Bank Emergency: NetBanking password reset requested. If not done by you, enter PIN here immediately: http://canara-secure-help.top",phishing,otp_theft,en
+94,"Flipkart Big Billion Winner! Rs 10,000 gift voucher credited to spin wheel. Pay Rs 99 shipping fee via UPI collect now.",phishing,upi_refund_collect,en
+95,"Aapka bijli meter aaj raat 10 baje disconnect ho jayega kyunki last month bill update nahi hua. Call 9988776655 turant.",phishing,electricity_bill,hinglish
+96,"Customs Duty Notice India Post: Package EV99123IN held. Pay Rs 180 clearance charge within 12 hours at http://indiapost-customs.buzz",phishing,fake_courier_post,en
+97,"EPFO PF Withdrawal Update: UAN KYC bank link rejected. Re-submit bank details and OTP on http://epfo-uan-helpdesk.xyz",phishing,kyc_bank_block,en
+98,"CBI Digital Arrest Notice: Fraud SIM card issued on your ID. Stay on Skype camera for clearance certificate or arrest.",phishing,fake_courier_post,en
+99,"Telegram Crypto VIP Signal: Guaranteed 35% profit per trade on Binance & CoinDCX! Minimum deposit Rs 10,000 today.",phishing,investment_crypto,en
+100,"Paytm Merchant Cashback: Received Rs 1,999 scratch card! Approve UPI collect request to deposit reward to bank.",phishing,upi_refund_collect,en
+101,"SBI Cards: Your monthly reward catalog updated. Browse benefits inside official SBI Card mobile app.",safe,benign,en
+102,"HDFC Bank: Auto-debit of Rs 2,100 toward electricity bill via BillDesk scheduled for 10-12-2026.",safe,benign,en
+103,"ICICI Lombard: Motor insurance policy renewal notice sent to your registered email on icicilombard.com.",safe,benign,en
+104,"Zerodha Kite: Today's contract note PDF generated. View tax P&L inside Console using your login PIN.",safe,benign,en
+105,"BookMyShow: 2 tickets confirmed for evening show. Show QR code only at cinema entry gate.",safe,benign,en
+106,"AIIMS Delhi OPD Appointment: Token #42 scheduled for 09-12-2026 at 09:00 AM. Carry original ID.",safe,benign,en
+107,"Uber Trip Receipt: Paid Rs 248 via cash/UPI. Rate your driver inside Uber app.",safe,benign,en
+108,"TCS NextStep Portal: Interview schedule published for candidate ID CT20261192 on nextstep.tcs.com.",safe,benign,en
+109,"IRCTC Refund Alert: Failed booking amount Rs 765 will auto-credit within 4 working days; no action needed.",safe,benign,en
+110,"BESCOM Info: Planned transformer maintenance in Indiranagar tomorrow 10 AM to 1 PM. Helpdesk: 1912.",safe,benign,en
+111,"Airtel Alert: International roaming pack deactivated on your request. Dial 121 for support.",safe,benign,en
+112,"SBI: Do not share OTP or CVV with callers claiming to update KYC. Official helpline: 1800-1234.",safe,benign,en
+113,"UPI Advisory: You never need to enter UPI PIN or scan a QR code to receive money in your account.",safe,benign,en
+114,"GPay Info: Monthly spend summary for November 2026 is ready inside Google Pay Insights.",safe,benign,en
+115,"CAMS: KYC status verified cleanly for PAN XX1234X. No further upload required.",safe,benign,en
+116,"URGENT Tax Demand: Income Tax penalty Rs 42,000 overdue! Click http://incometax-efiling-penalty.top to settle before bank freeze.",phishing,parcel_echallan,en
+117,"Airtel SIM Upgrade 5G: Your eSIM migration OTP requested by executive. Forward 6-digit SMS code right now to prevent deactivation.",phishing,otp_theft,en
+118,"Tata Motors Contest Winner: Congrats! Your mobile number won a brand new SUV! Pay Rs 12,500 registration tax immediately.",phishing,lottery_kbc,en
+119,"Meesho Supplier Portal Notice: Account temporarily suspended. Verify GST + bank OTP on http://meesho-seller-verify.xyz/auth",phishing,kyc_bank_block,en
+120,"QuickCash Loan Recovery: Pay Rs 9,500 overdue within 30 mins via UPI link or face legal harassment notice.",phishing,loan_app_threats,en
