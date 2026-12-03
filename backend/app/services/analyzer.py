@@ -3,17 +3,24 @@ Hybrid Analysis Orchestrator (Student 6 — Sagar)
 Combines URL heuristics, Message NLP, Quishing QR extraction, and 0-100 risk thresholds.
 """
 import time
-from typing import List, Optional
+from typing import Dict, List, Optional
 from app.core.config import settings
 from app.schemas.analysis import (
     AdviceItem,
     AnalysisResult,
     ExtractedEntities,
     FeatureContribution,
+    FiredRule,
+    Severity,
     ThreatIntelMatch,
     Verdict,
+    XAIAttributionItem,
 )
-from app.services.image_analyzer import decode_qr_from_bytes
+from app.services.image_analyzer import (
+    decode_qr_from_bytes,
+    extract_ocr_text_from_bytes,
+    parse_upi_intent_uri,
+)
 from app.services.masking import hash_input
 from app.services.message_analyzer import analyze_message_heuristics
 from app.services.url_analyzer import analyze_url_heuristics
@@ -136,10 +143,63 @@ def analyze_message(text: str, extract_urls: bool = True) -> AnalysisResult:
     )
 
 
-def analyze_image(image_bytes: bytes, filename: str = "upload.png") -> tuple[bool, Optional[str], AnalysisResult]:
+def analyze_image(image_bytes: bytes, filename: str = "upload.png") -> Dict:
+    """
+    Multimodal image inspection:
+    1. OpenCV QR extraction -> HTTP URL check OR UPI Intent URI scam inspection -> Message NLP
+    2. RapidOCR text extraction fallback for SMS/WhatsApp screenshots without QR codes
+    """
     start = time.perf_counter()
     payload = decode_qr_from_bytes(image_bytes)
     if payload:
+        upi_info = parse_upi_intent_uri(payload)
+        if upi_info:
+            summary_text = (
+                f"UPI Payment QR: payee={upi_info['payee_name']} "
+                f"vpa={upi_info['payee_vpa']} amount={upi_info['amount']} note={upi_info['note']}"
+            )
+            res = analyze_message(summary_text, extract_urls=False)
+            if upi_info["matched_lures"]:
+                res.fired_rules.append(
+                    FiredRule(
+                        rule_id="UPI_QR_COLLECT_LURE",
+                        name="Deceptive UPI QR Refund / Cashback Lure",
+                        severity=Severity.CRITICAL,
+                        weight=40.0,
+                        description=(
+                            "QR encodes a UPI payment intent disguised with reward/refund wording. "
+                            "Scanning a UPI QR & entering PIN always sends money OUT."
+                        ),
+                        matched_value=", ".join(upi_info["matched_lures"]),
+                    )
+                )
+                res.xai_attribution.append(
+                    XAIAttributionItem(
+                        name="UPI QR Payment Bait",
+                        category="threat",
+                        impact=0.40,
+                        description="UPI intent QR contains refund/cashback/KYC bait.",
+                        evidence=upi_info["payee_vpa"] or ", ".join(upi_info["matched_lures"]),
+                    )
+                )
+                res.risk_score = max(res.risk_score, 75)
+                res.verdict = score_to_verdict(res.risk_score)
+                res.scam_subtype = res.scam_subtype or "upi_refund_collect"
+                res.advice = build_advice(res.verdict)
+            if upi_info["payee_vpa"]:
+                res.extracted_entities.email_addresses.append(upi_info["payee_vpa"])
+            res.analysis_type = "image"
+            res.quishing_detected = True
+            res.processing_time_ms = max(1, int((time.perf_counter() - start) * 1000))
+            return {
+                "qr_detected": True,
+                "ocr_detected": False,
+                "decoded_payload": payload,
+                "ocr_text": None,
+                "upi_details": upi_info,
+                "result": res,
+            }
+
         if payload.lower().startswith(("http://", "https://", "www.")):
             res = analyze_url(payload, check_threat_intel=True)
         else:
@@ -147,7 +207,30 @@ def analyze_image(image_bytes: bytes, filename: str = "upload.png") -> tuple[boo
         res.analysis_type = "image"
         res.quishing_detected = True
         res.processing_time_ms = max(1, int((time.perf_counter() - start) * 1000))
-        return True, payload, res
+        return {
+            "qr_detected": True,
+            "ocr_detected": False,
+            "decoded_payload": payload,
+            "ocr_text": None,
+            "upi_details": None,
+            "result": res,
+        }
+
+    # Fallback: OCR text inspection on screenshots without QR codes
+    ocr_text = extract_ocr_text_from_bytes(image_bytes)
+    if ocr_text:
+        res = analyze_message(ocr_text, extract_urls=True)
+        res.analysis_type = "image"
+        res.quishing_detected = False
+        res.processing_time_ms = max(1, int((time.perf_counter() - start) * 1000))
+        return {
+            "qr_detected": False,
+            "ocr_detected": True,
+            "decoded_payload": None,
+            "ocr_text": ocr_text[:500],
+            "upi_details": None,
+            "result": res,
+        }
 
     elapsed_ms = max(1, int((time.perf_counter() - start) * 1000))
     res = AnalysisResult(
@@ -161,4 +244,11 @@ def analyze_image(image_bytes: bytes, filename: str = "upload.png") -> tuple[boo
         model_version=settings.MODEL_VERSION,
         quishing_detected=False,
     )
-    return False, None, res
+    return {
+        "qr_detected": False,
+        "ocr_detected": False,
+        "decoded_payload": None,
+        "ocr_text": None,
+        "upi_details": None,
+        "result": res,
+    }
