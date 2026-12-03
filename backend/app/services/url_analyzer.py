@@ -9,9 +9,13 @@ from app.schemas.analysis import FiredRule, Severity, XAIAttributionItem
 from app.services.brand_protection import (
     check_brand_in_subdomain_or_host,
     check_threat_intel,
+    detect_idn_homograph,
+    detect_typosquat_brand,
+    extract_domain_parts,
     extract_host,
     is_official_domain,
     load_trusted_registry,
+    resolve_safe_redirect,
 )
 from app.services.ml_models import SENSITIVE_KEYWORDS, get_ml_models
 
@@ -131,16 +135,53 @@ def analyze_url_heuristics(url: str, check_intel: bool = True) -> Dict:
         )
         points += 25.0
 
-    # 3. Punycode / homograph (+25)
-    if "xn--" in host:
+    # 3. Punycode / IDN homograph (+25)
+    is_idn, decoded_idn = detect_idn_homograph(host)
+    if is_idn:
         rules.append(
             FiredRule(
                 rule_id="URL_PUNYCODE",
-                name="Punycode / Homograph Domain",
+                name="Punycode / IDN Homograph Domain",
                 severity=Severity.CRITICAL,
                 weight=25.0,
-                description="Domain uses xn-- encoded characters that can mimic legitimate letters.",
-                matched_value=host,
+                description="Domain uses xn-- Punycode or non-ASCII homoglyph characters to impersonate trusted text.",
+                matched_value=f"{host} ({decoded_idn})" if decoded_idn and decoded_idn != host else host,
+            )
+        )
+        xai.append(
+            XAIAttributionItem(
+                name="IDN / Homograph Spoofing",
+                category="threat",
+                impact=0.25,
+                description="Uses Punycode / visually confusable Unicode characters in hostname.",
+                evidence=host,
+            )
+        )
+        points += 25.0
+
+    # 3b. Damerau-Levenshtein Typosquat Lookalike (+25)
+    typosquat = detect_typosquat_brand(host) if not spoofed_kw else None
+    if typosquat:
+        brand_stem, dist = typosquat
+        favicon_mismatch = True
+        brands_detected.append(brand_stem.upper())
+        rules.append(
+            FiredRule(
+                rule_id="URL_TYPOSQUAT_LOOKALIKE",
+                name="Typosquatting Brand Lookalike",
+                severity=Severity.CRITICAL,
+                weight=25.0,
+                description=f"Domain stem is only {dist} character edit(s) away from official brand '{brand_stem}'.",
+                matched_value=f"{host} (~{brand_stem})",
+            )
+        )
+        xai.append(
+            XAIAttributionItem(
+                name="Typosquatting Lookalike",
+                category="threat",
+                impact=0.25,
+                description=f"Closely mimics '{brand_stem}' (edit distance {dist}).",
+                evidence=host,
             )
         )
         points += 25.0
@@ -159,9 +200,10 @@ def analyze_url_heuristics(url: str, check_intel: bool = True) -> Dict:
         )
         points += 20.0
 
-    # 5. Risky TLD (+20)
-    tld = host.rsplit(".", 1)[-1] if "." in host else ""
-    if tld in set(registry.get("risky_tlds", [])):
+    # 5. Risky TLD (+20) via offline Public Suffix List
+    _, _, suffix, reg_domain = extract_domain_parts(host)
+    tld = suffix.split(".")[-1] if suffix else (host.rsplit(".", 1)[-1] if "." in host else "")
+    if tld in set(registry.get("risky_tlds", [])) and not official:
         rules.append(
             FiredRule(
                 rule_id="URL_RISKY_TLD",
@@ -183,16 +225,22 @@ def analyze_url_heuristics(url: str, check_intel: bool = True) -> Dict:
         )
         points += 20.0
 
-    # 6. URL Shortener (+20)
-    if host in set(registry.get("url_shorteners", [])):
+    # 6. URL Shortener (+20) + SSRF-safe destination inspection hint
+    shortener_set = set(registry.get("url_shorteners", []))
+    if (host in shortener_set or reg_domain in shortener_set) and not official:
+        expanded = resolve_safe_redirect(raw)
         rules.append(
             FiredRule(
                 rule_id="URL_SHORTENER",
                 name="Shortened URL Obfuscation",
                 severity=Severity.MEDIUM,
                 weight=20.0,
-                description="Shortened URL hides the final destination website.",
-                matched_value=host,
+                description=(
+                    f"Shortened URL redirects to '{expanded}'."
+                    if expanded
+                    else "Shortened URL hides the final destination website."
+                ),
+                matched_value=expanded or host,
             )
         )
         points += 20.0
@@ -302,13 +350,14 @@ def analyze_url_heuristics(url: str, check_intel: bool = True) -> Dict:
     if official:
         final_score = 0
     else:
-        heuristic_score = max(0.0, min(100.0, points))
-        ml_score = ml_prob * 100.0
-        # Hybrid score: 65% deterministic rules + 35% ML classifier (with intel override)
-        combined = 0.65 * heuristic_score + 0.35 * ml_score
+        final_score = models.predict_fused_score(
+            heuristic_points=points,
+            ml_prob=ml_prob,
+            rule_count=len(rules),
+            has_external_url=True,
+        )
         if intel_match:
-            combined = max(combined, 90.0)
-        final_score = int(round(max(0.0, min(100.0, combined))))
+            final_score = max(final_score, 90)
 
     return {
         "score": final_score,
