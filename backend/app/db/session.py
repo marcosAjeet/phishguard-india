@@ -1,14 +1,14 @@
 """
-Database Session Management (SQLite with WAL mode & integrity PRAGMAs)
+Database Session Management (SQLite WAL mode + connection health check & pooling)
 """
-from sqlalchemy import create_engine, event
+from sqlalchemy import create_engine, event, text
 from sqlalchemy.orm import sessionmaker, Session
 from app.core.config import settings
 from app.db.base import Base
 
 is_sqlite = settings.DATABASE_URL.startswith("sqlite")
 connect_args = {"check_same_thread": False} if is_sqlite else {}
-engine = create_engine(settings.DATABASE_URL, connect_args=connect_args)
+engine = create_engine(settings.DATABASE_URL, connect_args=connect_args, pool_pre_ping=True)
 
 if is_sqlite:
     @event.listens_for(engine, "connect")
@@ -26,6 +26,16 @@ def init_db() -> None:
     """Create database tables and indexes if they do not exist."""
     from app.db import models  # noqa: F401
     Base.metadata.create_all(bind=engine)
+
+
+def check_db_health() -> bool:
+    """Verify live database connectivity via lightweight SELECT 1 probe."""
+    try:
+        with engine.connect() as conn:
+            conn.execute(text("SELECT 1"))
+        return True
+    except Exception:
+        return False
 
 
 def get_db():

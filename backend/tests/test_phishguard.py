@@ -149,3 +149,30 @@ def test_pii_masking_and_hash():
     assert "ajeet@oksbi" not in masked
     assert "482910" not in masked
     assert len(hash_input("https://sbi.co.in")) == 64
+
+
+def test_medallion_pipeline_idempotency():
+    from pathlib import Path
+    from ml.data_pipeline import build_medallion_datasets
+
+    root = Path(__file__).resolve().parent.parent.parent
+    run1 = build_medallion_datasets(root)
+    run2 = build_medallion_datasets(root)
+    assert run1["bronze_count"] == 30
+    assert run1["silver_count"] == 30
+    assert run1["gold_count"] == 30
+    assert run1["gold_count"] == run2["gold_count"]
+
+
+def test_db_backup_and_restore_drill(tmp_path):
+    from pathlib import Path
+    from app.core.config import settings
+    from app.db.backup import backup_and_verify_restore
+
+    db_file = Path(settings.DATABASE_URL.replace("sqlite:///", ""))
+    report = backup_and_verify_restore(db_file, tmp_path / "backups")
+    assert report["verified"] is True
+    assert report["integrity_check"] == "ok"
+    assert report["restored_rows"] == report["source_rows"]
+    assert report["rto_ms"] >= 0
+

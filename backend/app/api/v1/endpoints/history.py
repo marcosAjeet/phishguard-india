@@ -30,7 +30,18 @@ def list_history(
 
     total = query.count()
     rows = (
-        query.order_by(ScanHistory.created_at.desc(), ScanHistory.id.desc())
+        db.query(
+            ScanHistory.id,
+            ScanHistory.request_id,
+            ScanHistory.analysis_type,
+            ScanHistory.input_preview,
+            ScanHistory.verdict,
+            ScanHistory.risk_score,
+            ScanHistory.scam_subtype,
+            ScanHistory.created_at,
+        )
+        .filter(*query._where_criteria)
+        .order_by(ScanHistory.created_at.desc(), ScanHistory.id.desc())
         .offset((page - 1) * page_size)
         .limit(page_size)
         .all()

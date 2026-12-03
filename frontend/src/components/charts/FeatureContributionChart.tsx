@@ -1,4 +1,4 @@
-import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell, CartesianGrid } from 'recharts';
+import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell, CartesianGrid, ReferenceLine } from 'recharts';
 
 interface Contribution {
   feature: string;
@@ -22,24 +22,31 @@ export function FeatureContributionChart({
     );
   }
 
-  const data = contributions.slice(0, 6).map((c) => ({
-    name: c.feature.replace(/^token:/, ''),
-    weight: Number((c.contribution * 100).toFixed(1)),
-  }));
+  // Sort by absolute magnitude so highest-impact features lead at the top
+  const data = [...contributions]
+    .sort((a, b) => Math.abs(b.contribution) - Math.abs(a.contribution))
+    .slice(0, 6)
+    .map((c) => ({
+      name: c.feature.replace(/^token:/, '').replace(/_/g, ' '),
+      weight: Number((c.contribution * 100).toFixed(1)),
+    }));
 
   return (
-    <ResponsiveContainer width="100%" height={height}>
-      <BarChart data={data} layout="vertical" margin={{ top: 5, right: 16, left: 10, bottom: 5 }}>
-        <CartesianGrid strokeDasharray="3 3" opacity={0.12} vertical={false} />
-        <XAxis type="number" tick={{ fontSize: 10, fontFamily: 'JetBrains Mono' }} />
-        <YAxis type="category" dataKey="name" width={105} tick={{ fontSize: 10, fontFamily: 'JetBrains Mono' }} />
-        <Tooltip formatter={(v: number) => [`${v}%`, 'Weight']} />
-        <Bar dataKey="weight" radius={[0, 4, 4, 0]}>
-          {data.map((entry, idx) => (
-            <Cell key={idx} fill={entry.weight >= 0 ? '#2563eb' : '#16a34a'} />
-          ))}
-        </Bar>
-      </BarChart>
-    </ResponsiveContainer>
+    <div role="img" aria-label={`Top feature weights chart showing ${data.map((d) => `${d.name}: ${d.weight}%`).join(', ')}`}>
+      <ResponsiveContainer width="100%" height={height}>
+        <BarChart data={data} layout="vertical" margin={{ top: 5, right: 20, left: 10, bottom: 5 }}>
+          <CartesianGrid strokeDasharray="3 3" opacity={0.12} vertical={false} />
+          <XAxis type="number" tick={{ fontSize: 10, fontFamily: 'JetBrains Mono' }} unit="%" />
+          <YAxis type="category" dataKey="name" width={115} tick={{ fontSize: 10, fontFamily: 'JetBrains Mono' }} />
+          <ReferenceLine x={0} stroke="#7a8296" strokeWidth={1} />
+          <Tooltip formatter={(v: number) => [`${v}%`, 'Attribution']} />
+          <Bar dataKey="weight" radius={[0, 4, 4, 0]}>
+            {data.map((entry, idx) => (
+              <Cell key={idx} fill={entry.weight >= 0 ? '#D55E00' : '#0072B2'} />
+            ))}
+          </Bar>
+        </BarChart>
+      </ResponsiveContainer>
+    </div>
   );
 }

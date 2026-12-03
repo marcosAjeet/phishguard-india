@@ -20,7 +20,7 @@ from app.api.v1.endpoints.history import list_history
 from app.api.v1.router import api_router
 from app.core.config import settings
 from app.core.middleware import ObservabilityAndSecurityMiddleware
-from app.db.session import get_db, init_db
+from app.db.session import check_db_health, get_db, init_db
 from app.schemas.analysis import MessageAnalyzeRequest, UrlAnalyzeRequest
 from app.services.ml_models import get_ml_models
 
@@ -71,7 +71,12 @@ def create_app() -> FastAPI:
 
     @app.get("/health")
     def health():
-        return {"status": "ok", "version": settings.APP_VERSION}
+        db_ok = check_db_health()
+        return {
+            "status": "ok" if db_ok else "degraded",
+            "database": "connected" if db_ok else "unavailable",
+            "version": settings.APP_VERSION,
+        }
 
     @app.post("/analyze-url")
     def compat_analyze_url(payload: UrlAnalyzeRequest, db: Session = Depends(get_db)):

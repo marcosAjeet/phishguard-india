@@ -1,0 +1,31 @@
+id,text,label,scam_subtype,language
+1,"842910 is your OTP for SBI NetBanking login. Valid for 5 minutes. Do not share OTP with anyone.",safe,benign,en
+2,"Rs. 1,250.00 debited from A/c XX4321 via UPI to MerchantZ. Ref No 633812345678.",safe,benign,en
+3,"Your HDFC Bank Credit Card statement for Nov 2026 is generated. Pay via HDFC MobileBanking app.",safe,benign,en
+4,"India Post: Article EW123456789IN delivered at New Delhi GPO. Track at indiapost.gov.in.",safe,benign,en
+5,"Your Amazon package is out for delivery today. Share delivery OTP only at your doorstep.",safe,benign,en
+6,"BESCOM: Your monthly electricity bill of Rs 1,840 is due on 15-12-2026. Pay via official BESCOM portal.",safe,benign,en
+7,"IRCTC: Your PNR 2458910234 for Train 12951 Rajdhani Express is confirmed for journey.",safe,benign,en
+8,"Your mutual fund SIP of Rs 5,000 was processed successfully on 01-12-2026 via CAMS.",safe,benign,en
+9,"Jio: Your prepaid recharge of Rs 299 is successful. Unlimited calls valid for 28 days.",safe,benign,en
+10,"Your Income Tax Return for AY 2026-27 has been processed at incometax.gov.in portal.",safe,benign,en
+11,"Axis Bank: Thank you for spending Rs 780 using Debit Card XX9012 at Grocery Mart.",safe,benign,en
+12,"UIDAI: Your Aadhaar demographic update request SRN 9842104451 is completed successfully.",safe,benign,en
+13,"EPFO: Monthly PF contribution of Rs 3,600 credited to your UAN passbook for Nov 2026.",safe,benign,en
+14,"Paytm Alert: Autorenewal of Rs 199 for cloud storage plan succeeded cleanly today.",safe,benign,en
+15,"ICICI Bank: Your fixed deposit of Rs 50,000 has matured and been credited to savings account.",safe,benign,en
+16,"Dear Customer, Your SBI YONO Account will be blocked today. Update PAN immediately at http://sbi-kyc-update.top/login",phishing,kyc_bank_block,en
+17,"HDFC Bank Alert: NetBanking suspended due to incomplete KYC. Verify within 2 hours at http://hdfc-kyc-verify.xyz/auth",phishing,kyc_bank_block,en
+18,"Congratulations! You received cashback of Rs 4,999 from PhonePe. Enter UPI PIN to approve collect request immediately.",phishing,upi_refund_collect,en
+19,"Dear consumer, your electricity power will be disconnected tonight at 9:30 PM. Call power officer on 9000011223 immediately.",phishing,electricity_bill,en
+20,"India Post: Your parcel cannot be delivered due to incomplete address. Update details and pay Rs 25 at indiapost-parcel-tracking-update.in",phishing,fake_courier_post,en
+21,"Part-time WFH job! Earn Rs 2500 to 5000 daily liking YouTube videos. Join Telegram group now for instant payout.",phishing,job_wfh,en
+22,"Aapka ICICI bank account aaj raat band ho jayega. Turant PAN aur KYC update karein at http://icici-rekyc-alert.top",phishing,kyc_bank_block,hinglish
+23,"URGENT: Your IGL piped gas connection will be cut off today due to unpaid bill. Pay immediately at http://igl-bill-desk.xyz/pay",phishing,electricity_bill,en
+24,"KBC Winner! Aapne jeeta hai Rs 25,00,000 lottery prize. Send processing fee immediately to claim reward amount.",phishing,upi_refund_collect,hinglish
+25,"Selected for TCS Software Trainee! Pay Rs 2,500 refundable laptop security deposit before 5 PM at http://tcs-careers-portal-india.top/offer",phishing,job_wfh,en
+26,"Airtel KYC Alert: Your SIM card will be deactivated in 3 hours. Share 6-digit OTP to customer executive urgently.",phishing,otp_theft,en
+27,"Refund Approved: Scan this QR code and enter your UPI PIN to receive Rs 3,500 failed transaction reversal.",phishing,upi_refund_collect,en
+28,"TRAI Notice: Your mobile number is flagged for illegal calls and will be blocked. Press 9 to verify Aadhaar now.",suspicious,otp_theft,en
+29,"FedEx Mumbai Customs: Parcel containing illegal items seized. Connect on Skype immediately to avoid arrest warrant.",phishing,fake_courier_post,en
+30,"Bank Manager calling: Your PAN card expired in YONO app. Forward verification OTP SMS right away to prevent freeze.",phishing,otp_theft,en

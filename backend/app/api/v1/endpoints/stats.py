@@ -1,10 +1,12 @@
 """
-Analytics & Telemetry Stats Endpoint
+SQL-Optimized Analytics & Telemetry Stats Endpoint (Database Optimizer)
+Uses SQL GROUP BY, COUNT, and AVG pushdown instead of loading all rows into memory.
 """
 import json
-from collections import Counter, defaultdict
+from collections import Counter
 from datetime import datetime, timedelta, timezone
 from fastapi import APIRouter, Depends, Query
+from sqlalchemy import case, func
 from sqlalchemy.orm import Session
 from app.db.models import ScanHistory
 from app.db.session import get_db
@@ -15,39 +17,92 @@ router = APIRouter()
 
 @router.get("/stats", response_model=StatsResponse)
 def get_stats(days: int = Query(30, ge=1, le=365), db: Session = Depends(get_db)):
-    cutoff = datetime.now(timezone.utc) - timedelta(days=days)
-    rows = db.query(ScanHistory).filter(ScanHistory.created_at >= cutoff.replace(tzinfo=None)).all()
-    if not rows:
-        rows = db.query(ScanHistory).all()
+    cutoff = (datetime.now(timezone.utc) - timedelta(days=days)).replace(tzinfo=None)
+    base_filter = ScanHistory.created_at >= cutoff
 
-    verdict_counts = Counter(r.verdict for r in rows)
-    scam_counts = Counter(r.scam_subtype for r in rows if r.scam_subtype)
+    # 1. Total & average latency in a single SQL aggregate query
+    total_count, avg_ms_raw = (
+        db.query(func.count(ScanHistory.id), func.avg(ScanHistory.processing_time_ms))
+        .filter(base_filter)
+        .one()
+    )
 
-    daily = defaultdict(lambda: {"total": 0, "phishing": 0, "suspicious": 0, "safe": 0})
-    brand_counts = Counter()
-    total_ms = 0
+    # Fallback if window has 0 rows (e.g., seeded historical data)
+    if total_count == 0:
+        base_filter = ScanHistory.id.isnot(None)
+        total_count, avg_ms_raw = (
+            db.query(func.count(ScanHistory.id), func.avg(ScanHistory.processing_time_ms))
+            .filter(base_filter)
+            .one()
+        )
 
-    for r in rows:
-        day_key = r.created_at.strftime("%Y-%m-%d")
-        daily[day_key]["total"] += 1
-        if r.verdict in daily[day_key]:
-            daily[day_key][r.verdict] += 1
-        total_ms += r.processing_time_ms or 0
-        if r.brands_json:
-            try:
-                for b in json.loads(r.brands_json):
-                    brand_counts[b] += 1
-            except Exception:
-                pass
+    # 2. Verdict distribution via indexed GROUP BY (ix_scan_verdict_created)
+    verdict_rows = (
+        db.query(ScanHistory.verdict, func.count(ScanHistory.id))
+        .filter(base_filter)
+        .group_by(ScanHistory.verdict)
+        .all()
+    )
+    verdict_counts = {v: int(c) for v, c in verdict_rows}
 
-    over_time = [{"date": k, **v} for k, v in sorted(daily.items())]
+    # 3. Scam subtype distribution via SQL GROUP BY
+    scam_rows = (
+        db.query(ScanHistory.scam_subtype, func.count(ScanHistory.id))
+        .filter(base_filter, ScanHistory.scam_subtype.isnot(None))
+        .group_by(ScanHistory.scam_subtype)
+        .all()
+    )
+    scam_counts = {s: int(c) for s, c in scam_rows}
+
+    # 4. Daily time series aggregated in SQL (single scan, conditional sums)
+    day_expr = func.strftime("%Y-%m-%d", ScanHistory.created_at)
+    daily_rows = (
+        db.query(
+            day_expr.label("day"),
+            func.count(ScanHistory.id).label("total"),
+            func.sum(case((ScanHistory.verdict == "phishing", 1), else_=0)).label("phishing"),
+            func.sum(case((ScanHistory.verdict == "suspicious", 1), else_=0)).label("suspicious"),
+            func.sum(case((ScanHistory.verdict == "safe", 1), else_=0)).label("safe"),
+        )
+        .filter(base_filter)
+        .group_by(day_expr)
+        .order_by(day_expr.asc())
+        .all()
+    )
+    over_time = [
+        {
+            "date": row.day,
+            "total": int(row.total or 0),
+            "phishing": int(row.phishing or 0),
+            "suspicious": int(row.suspicious or 0),
+            "safe": int(row.safe or 0),
+        }
+        for row in daily_rows
+    ]
+
+    # 5. Projected column query for brands (no SELECT *, bounded to recent 1,000 rows)
+    brand_counts: Counter = Counter()
+    brand_rows = (
+        db.query(ScanHistory.brands_json)
+        .filter(base_filter, ScanHistory.brands_json.isnot(None), ScanHistory.brands_json != "[]")
+        .order_by(ScanHistory.created_at.desc())
+        .limit(1000)
+        .all()
+    )
+    for (bjson,) in brand_rows:
+        try:
+            for b in json.loads(bjson):
+                brand_counts[b] += 1
+        except Exception:
+            pass
+
     top_brands = [{"brand": b, "count": c} for b, c in brand_counts.most_common(8)]
-    avg_ms = round(total_ms / len(rows), 2) if rows else 0.0
+    avg_ms = round(float(avg_ms_raw or 0.0), 2)
 
     return StatsResponse(
-        total_analyses=len(rows),
-        verdict_distribution=dict(verdict_counts),
-        scam_type_distribution=dict(scam_counts),
+        total_analyses=int(total_count or 0),
+        verdict_distribution=verdict_counts,
+        scam_type_distribution=scam_counts,
         analyses_over_time=over_time,
         top_impersonated_brands=top_brands,
         average_processing_time_ms=avg_ms,

@@ -1,7 +1,10 @@
 import { useQuery } from '@tanstack/react-query';
 import { BarChart3, TrendingUp, Shield } from 'lucide-react';
 import { api } from '../services/api';
-import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, AreaChart, Area } from 'recharts';
+import {
+  BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
+  Cell, LineChart, Line, LabelList,
+} from 'recharts';
 import { LoadingOverlay } from '../components/ui/LoadingSpinner';
 import { format } from 'date-fns';
 
@@ -14,7 +17,12 @@ interface StatsData {
   average_processing_time_ms: number;
 }
 
-const VERDICT_COLORS = { safe: '#16a34a', suspicious: '#d97706', phishing: '#dc2626' };
+// Colorblind-safe Okabe-Ito palette (survives deuteranopia/protanopia & grayscale)
+const CVD_VERDICT_COLORS: Record<string, string> = {
+  Safe: '#0072B2',       // Blue
+  Suspicious: '#E69F00', // Amber
+  Phishing: '#D55E00',   // Vermilion
+};
 
 export function AnalyticsPage() {
   const { data, isLoading } = useQuery<StatsData>({
@@ -25,20 +33,48 @@ export function AnalyticsPage() {
 
   if (isLoading) return <LoadingOverlay message="Loading analytics..." />;
 
-  const stats = data || { total_analyses: 0, verdict_distribution: {}, scam_type_distribution: {}, analyses_over_time: [], top_impersonated_brands: [], average_processing_time_ms: 0 };
-  const verdictData = Object.entries(stats.verdict_distribution).map(([v, count]) => ({ name: v.charAt(0).toUpperCase() + v.slice(1), value: count, color: VERDICT_COLORS[v as keyof typeof VERDICT_COLORS] || '#7a8296' }));
-  const scamTypeData = Object.entries(stats.scam_type_distribution).map(([t, count]) => ({ name: t.replace(/_/g, ' '), value: count }));
-  const timeSeriesData = stats.analyses_over_time.map((d) => ({ date: d.date, Phishing: d.phishing, Suspicious: d.suspicious, Safe: d.safe }));
-  const brandData = stats.top_impersonated_brands;
+  const stats = data || {
+    total_analyses: 0,
+    verdict_distribution: {},
+    scam_type_distribution: {},
+    analyses_over_time: [],
+    top_impersonated_brands: [],
+    average_processing_time_ms: 0,
+  };
+
+  // Sorted horizontal bars outperform angle-based pie charts for comparing counts
+  const verdictData = Object.entries(stats.verdict_distribution)
+    .map(([v, count]) => ({
+      name: v.charAt(0).toUpperCase() + v.slice(1),
+      value: count,
+    }))
+    .sort((a, b) => b.value - a.value);
+
+  const scamTypeData = Object.entries(stats.scam_type_distribution)
+    .map(([t, count]) => ({ name: t.replace(/_/g, ' '), value: count }))
+    .sort((a, b) => b.value - a.value);
+
+  const timeSeriesData = stats.analyses_over_time.map((d) => ({
+    date: d.date,
+    Phishing: d.phishing,
+    Suspicious: d.suspicious,
+    Safe: d.safe,
+  }));
+
+  const brandData = [...stats.top_impersonated_brands].sort((a, b) => b.count - a.count);
 
   return (
     <div className="space-y-6 animate-in">
       <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
         <div>
           <h1 className="text-2xl sm:text-3xl font-medium tracking-tight">Analytics</h1>
-          <p className="text-sm text-ink-lightSecondary dark:text-ink-secondary mt-1">30-day scan volume, verdict proportions, and targeted brands</p>
+          <p className="text-sm text-ink-lightSecondary dark:text-ink-secondary mt-1">
+            30-day scan volume, verdict breakdown, and targeted brands
+          </p>
         </div>
-        <span className="text-xs font-mono tabular-nums text-ink-lightMuted">Average latency: {stats.average_processing_time_ms ? `${stats.average_processing_time_ms.toFixed(1)}ms` : '<25ms'}</span>
+        <span className="text-xs font-mono tabular-nums text-ink-lightMuted">
+          Average latency: {stats.average_processing_time_ms ? `${stats.average_processing_time_ms.toFixed(1)}ms` : '<25ms'}
+        </span>
       </div>
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
@@ -49,65 +85,97 @@ export function AnalyticsPage() {
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        <div className="card lg:col-span-2">
+        {/* Line chart for temporal trends (2/3 width, zero-based Y-axis) */}
+        <div className="card lg:col-span-2" role="region" aria-label="Analyses over time line chart">
           <div className="card-header">
-            <div className="flex items-center gap-2"><TrendingUp className="w-4 h-4 text-ink-lightMuted" strokeWidth={1.5} /><h3 className="text-sm font-medium">Analyses over time</h3></div>
+            <div className="flex items-center gap-2">
+              <TrendingUp className="w-4 h-4 text-ink-lightMuted" strokeWidth={1.5} />
+              <h3 className="text-sm font-medium">Daily inspection volume by verdict</h3>
+            </div>
             <span className="text-xs font-mono text-ink-lightMuted">30d</span>
           </div>
           <div className="card-body">
             <ResponsiveContainer width="100%" height={300}>
-              <AreaChart data={timeSeriesData} margin={{ top: 10, right: 16, left: 0, bottom: 10 }}>
+              <LineChart data={timeSeriesData} margin={{ top: 10, right: 16, left: 0, bottom: 10 }}>
                 <CartesianGrid strokeDasharray="3 3" opacity={0.12} />
-                <XAxis dataKey="date" tickFormatter={(v) => { try { return format(new Date(v), 'MMM d'); } catch { return v; } }} tick={{ fontSize: 11, fontFamily: 'JetBrains Mono' }} />
-                <YAxis tick={{ fontSize: 11, fontFamily: 'JetBrains Mono' }} />
+                <XAxis
+                  dataKey="date"
+                  tickFormatter={(v) => { try { return format(new Date(v), 'MMM d'); } catch { return v; } }}
+                  tick={{ fontSize: 11, fontFamily: 'JetBrains Mono' }}
+                />
+                <YAxis domain={[0, 'auto']} allowDecimals={false} tick={{ fontSize: 11, fontFamily: 'JetBrains Mono' }} />
                 <Tooltip />
-                <Area type="monotone" dataKey="Phishing" stroke="#dc2626" fill="#dc2626" fillOpacity={0.18} />
-                <Area type="monotone" dataKey="Suspicious" stroke="#d97706" fill="#d97706" fillOpacity={0.18} />
-                <Area type="monotone" dataKey="Safe" stroke="#16a34a" fill="#16a34a" fillOpacity={0.18} />
-              </AreaChart>
+                <Line type="monotone" dataKey="Phishing" stroke="#D55E00" strokeWidth={2} dot={{ r: 3 }} />
+                <Line type="monotone" dataKey="Suspicious" stroke="#E69F00" strokeWidth={2} dot={{ r: 3 }} />
+                <Line type="monotone" dataKey="Safe" stroke="#0072B2" strokeWidth={2} dot={{ r: 3 }} />
+              </LineChart>
             </ResponsiveContainer>
           </div>
         </div>
 
-        <div className="card">
-          <div className="card-header"><h3 className="text-sm font-medium">Verdict share</h3></div>
+        {/* Sorted horizontal bars replace PieChart for accurate length comparison */}
+        <div className="card" role="region" aria-label="Verdict breakdown bar chart">
+          <div className="card-header">
+            <h3 className="text-sm font-medium">Verdict breakdown</h3>
+            <span className="text-xs font-mono text-ink-lightMuted">Count</span>
+          </div>
           <div className="card-body">
             <ResponsiveContainer width="100%" height={300}>
-              <PieChart>
-                <Pie data={verdictData} cx="50%" cy="50%" innerRadius={60} outerRadius={90} paddingAngle={2} dataKey="value" nameKey="name" label={({ name, percent }) => `${name} ${(percent * 100).toFixed(0)}%`}>
-                  {verdictData.map((entry, idx) => <Cell key={idx} fill={entry.color} />)}
-                </Pie>
-                <Tooltip />
-              </PieChart>
-            </ResponsiveContainer>
-          </div>
-        </div>
-
-        <div className="card lg:col-span-2">
-          <div className="card-header"><div className="flex items-center gap-2"><BarChart3 className="w-4 h-4 text-ink-lightMuted" strokeWidth={1.5} /><h3 className="text-sm font-medium">Scam vectors</h3></div></div>
-          <div className="card-body">
-            <ResponsiveContainer width="100%" height={260}>
-              <BarChart data={scamTypeData} layout="vertical" margin={{ top: 8, right: 20, left: 10, bottom: 8 }}>
+              <BarChart data={verdictData} layout="vertical" margin={{ top: 10, right: 32, left: 8, bottom: 10 }}>
                 <CartesianGrid strokeDasharray="3 3" opacity={0.12} vertical={false} />
-                <XAxis type="number" tick={{ fontSize: 11, fontFamily: 'JetBrains Mono' }} />
-                <YAxis type="category" dataKey="name" width={140} tick={{ fontSize: 11 }} />
-                <Tooltip />
-                <Bar dataKey="value" radius={[0, 4, 4, 0]} fill="#2563eb" />
+                <XAxis type="number" domain={[0, 'auto']} allowDecimals={false} tick={{ fontSize: 11, fontFamily: 'JetBrains Mono' }} />
+                <YAxis type="category" dataKey="name" width={85} tick={{ fontSize: 11 }} />
+                <Tooltip formatter={(v: number) => [v.toLocaleString(), 'Scans']} />
+                <Bar dataKey="value" radius={[0, 4, 4, 0]}>
+                  {verdictData.map((entry, idx) => (
+                    <Cell key={idx} fill={CVD_VERDICT_COLORS[entry.name] || '#64748b'} />
+                  ))}
+                  <LabelList dataKey="value" position="right" style={{ fontSize: 11, fontFamily: 'JetBrains Mono', fill: '#7a8296' }} />
+                </Bar>
               </BarChart>
             </ResponsiveContainer>
           </div>
         </div>
 
-        <div className="card">
-          <div className="card-header"><div className="flex items-center gap-2"><Shield className="w-4 h-4 text-ink-lightMuted" strokeWidth={1.5} /><h3 className="text-sm font-medium">Targeted brands</h3></div></div>
+        <div className="card lg:col-span-2" role="region" aria-label="Scam vectors sorted bar chart">
+          <div className="card-header">
+            <div className="flex items-center gap-2">
+              <BarChart3 className="w-4 h-4 text-ink-lightMuted" strokeWidth={1.5} />
+              <h3 className="text-sm font-medium">Scam vectors (ranked)</h3>
+            </div>
+          </div>
           <div className="card-body">
             <ResponsiveContainer width="100%" height={260}>
-              <BarChart data={brandData} layout="vertical" margin={{ top: 8, right: 20, left: 10, bottom: 8 }}>
+              <BarChart data={scamTypeData} layout="vertical" margin={{ top: 8, right: 32, left: 10, bottom: 8 }}>
                 <CartesianGrid strokeDasharray="3 3" opacity={0.12} vertical={false} />
-                <XAxis type="number" tick={{ fontSize: 11, fontFamily: 'JetBrains Mono' }} />
+                <XAxis type="number" domain={[0, 'auto']} allowDecimals={false} tick={{ fontSize: 11, fontFamily: 'JetBrains Mono' }} />
+                <YAxis type="category" dataKey="name" width={140} tick={{ fontSize: 11 }} />
+                <Tooltip formatter={(v: number) => [v.toLocaleString(), 'Detections']} />
+                <Bar dataKey="value" radius={[0, 4, 4, 0]} fill="#2563eb">
+                  <LabelList dataKey="value" position="right" style={{ fontSize: 11, fontFamily: 'JetBrains Mono', fill: '#7a8296' }} />
+                </Bar>
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </div>
+
+        <div className="card" role="region" aria-label="Targeted brands ranked bar chart">
+          <div className="card-header">
+            <div className="flex items-center gap-2">
+              <Shield className="w-4 h-4 text-ink-lightMuted" strokeWidth={1.5} />
+              <h3 className="text-sm font-medium">Targeted brands (ranked)</h3>
+            </div>
+          </div>
+          <div className="card-body">
+            <ResponsiveContainer width="100%" height={260}>
+              <BarChart data={brandData} layout="vertical" margin={{ top: 8, right: 32, left: 10, bottom: 8 }}>
+                <CartesianGrid strokeDasharray="3 3" opacity={0.12} vertical={false} />
+                <XAxis type="number" domain={[0, 'auto']} allowDecimals={false} tick={{ fontSize: 11, fontFamily: 'JetBrains Mono' }} />
                 <YAxis type="category" dataKey="brand" width={110} tick={{ fontSize: 11 }} />
-                <Tooltip />
-                <Bar dataKey="count" radius={[0, 4, 4, 0]} fill="#64748b" />
+                <Tooltip formatter={(v: number) => [v.toLocaleString(), 'Mentions']} />
+                <Bar dataKey="count" radius={[0, 4, 4, 0]} fill="#64748b">
+                  <LabelList dataKey="count" position="right" style={{ fontSize: 11, fontFamily: 'JetBrains Mono', fill: '#7a8296' }} />
+                </Bar>
               </BarChart>
             </ResponsiveContainer>
           </div>
