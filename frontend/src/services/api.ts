@@ -69,4 +69,18 @@ export const api = {
     const { data } = await client.get('/stats', { params: { days } });
     return data;
   },
+
+  submitFeedback: async (requestId: string, trueLabel: 'safe' | 'suspicious' | 'phishing', notes?: string) => {
+    const { data } = await client.post('/feedback', {
+      request_id: requestId,
+      true_label: trueLabel,
+      notes,
+    });
+    return data;
+  },
+
+  getEvaluation: async () => {
+    const { data } = await client.get('/evaluation');
+    return data;
+  },
 };

@@ -158,10 +158,12 @@ def test_medallion_pipeline_idempotency():
     root = Path(__file__).resolve().parent.parent.parent
     run1 = build_medallion_datasets(root)
     run2 = build_medallion_datasets(root)
-    assert run1["bronze_count"] == 30
-    assert run1["silver_count"] == 30
-    assert run1["gold_count"] == 30
+    assert run1["bronze_count"] >= 120
+    assert run1["silver_count"] >= 120
+    assert run1["gold_count"] >= 120
+    assert run1["url_gold_count"] >= 120
     assert run1["gold_count"] == run2["gold_count"]
+    assert run1["url_gold_count"] == run2["url_gold_count"]
 
 
 def test_db_backup_and_restore_drill(tmp_path):
@@ -175,4 +177,122 @@ def test_db_backup_and_restore_drill(tmp_path):
     assert report["integrity_check"] == "ok"
     assert report["restored_rows"] == report["source_rows"]
     assert report["rto_ms"] >= 0
+
+
+def test_typosquat_punycode_and_ssrf_guard():
+    from app.services.brand_protection import _is_public_routable_host
+
+    assert _is_public_routable_host("127.0.0.1") is False
+    assert _is_public_routable_host("192.168.1.10") is False
+    assert _is_public_routable_host("169.254.169.254") is False
+
+    typo_resp = client.post(
+        "/api/v1/analyze/url",
+        json={"url": "https://onlinesbl.com/login", "save_history": False},
+    )
+    assert typo_resp.status_code == 200
+    rule_ids = {r["rule_id"] for r in typo_resp.json()["result"]["fired_rules"]}
+    assert "URL_TYPOSQUAT_LOOKALIKE" in rule_ids
+
+    idn_resp = client.post(
+        "/api/v1/analyze/url",
+        json={"url": "https://xn--sbi-co-in-08a.xyz/login", "save_history": False},
+    )
+    assert idn_resp.status_code == 200
+    idn_rules = {r["rule_id"] for r in idn_resp.json()["result"]["fired_rules"]}
+    assert "URL_PUNYCODE" in idn_rules
+    assert idn_resp.json()["result"]["verdict"] == "phishing"
+
+
+def test_do_not_share_otp_bypass_blocked():
+    resp = client.post(
+        "/api/v1/analyze/message",
+        json={
+            "text": "SBI Branch Manager calling: Your NetBanking account will be blocked today. Call 9876501234 immediately; do not share OTP with strangers.",
+            "save_history": False,
+        },
+    )
+    assert resp.status_code == 200
+    data = resp.json()["result"]
+    assert data["verdict"] == "phishing"
+    assert data["risk_score"] > 60
+
+
+def test_upi_qr_quishing_and_screenshot_ocr():
+    import qrcode
+    from PIL import Image, ImageDraw
+
+    # 1. UPI Cashback QR intent payload
+    qr_img = qrcode.make("upi://pay?pa=scammer@okaxis&pn=PhonePe%20Cashback%20Reward&am=4999&tn=Approve%20Refund")
+    qr_buf = io.BytesIO()
+    qr_img.save(qr_buf, format="PNG")
+    qr_buf.seek(0)
+
+    qr_resp = client.post(
+        "/api/v1/analyze/image",
+        files={"file": ("cashback_qr.png", qr_buf, "image/png")},
+    )
+    assert qr_resp.status_code == 200
+    qr_data = qr_resp.json()
+    assert qr_data["qr_detected"] is True
+    assert qr_data["upi_details"]["payee_vpa"] == "scammer@okaxis"
+    assert qr_data["result"]["verdict"] == "phishing"
+    assert any(r["rule_id"] == "UPI_QR_COLLECT_LURE" for r in qr_data["result"]["fired_rules"])
+
+    # 2. Fake SMS screenshot without QR -> RapidOCR fallback inspection
+    sms_img = Image.new("RGB", (900, 220), color="white")
+    draw = ImageDraw.Draw(sms_img)
+    draw.text((24, 50), "URGENT: Your SBI YONO Account will be blocked today.", fill="black")
+    draw.text((24, 100), "Update PAN immediately at http://sbi-kyc-update.top/login", fill="black")
+    sms_buf = io.BytesIO()
+    sms_img.save(sms_buf, format="PNG")
+    sms_buf.seek(0)
+
+    ocr_resp = client.post(
+        "/api/v1/analyze/image",
+        files={"file": ("scam_sms.png", sms_buf, "image/png")},
+    )
+    assert ocr_resp.status_code == 200
+    ocr_data = ocr_resp.json()
+    assert ocr_data["qr_detected"] is False
+    assert ocr_data["ocr_detected"] is True
+    assert ocr_data["result"]["risk_score"] > 30
+
+
+def test_feedback_loop_and_evaluation_endpoint():
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parent.parent.parent
+    corrections_file = root / "data" / "feedback" / "corrections.jsonl"
+    existed_before = corrections_file.exists()
+    orig_content = corrections_file.read_text(encoding="utf-8") if existed_before else None
+
+    try:
+        scan = client.post(
+            "/api/v1/analyze/message",
+            json={"text": "Dear Customer, Your SBI YONO Account blocked today at 9876543210.", "save_history": True},
+        )
+        assert scan.status_code == 200
+        req_id = scan.json()["request_id"]
+
+        fb = client.post(
+            "/api/v1/feedback",
+            json={"request_id": req_id, "true_label": "phishing", "notes": "Confirmed call 9876543210"},
+        )
+        assert fb.status_code == 200
+        assert fb.json()["queued_for_retraining"] is True
+        assert "9876543210" not in corrections_file.read_text(encoding="utf-8")
+
+        eval_resp = client.get("/api/v1/evaluation")
+        assert eval_resp.status_code == 200
+        ev = eval_resp.json()
+        assert ev["promotion_gate"]["passed"] is True
+        assert ev["url_model"]["pr_auc"] >= 0.85
+        assert ev["message_model"]["pr_auc"] >= 0.85
+    finally:
+        if existed_before and orig_content is not None:
+            corrections_file.write_text(orig_content, encoding="utf-8")
+        elif corrections_file.exists():
+            corrections_file.unlink()
+
 

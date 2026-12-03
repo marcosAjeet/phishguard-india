@@ -1,27 +1,69 @@
 """
-Brand Protection & Official Indian Institutional Domain Verification
-Protects .bank.in, .gov.in, .nic.in, .sbi, and official brand registries from false positives.
+Brand Protection, eTLD+1 Extraction, Punycode/IDN Homograph,
+Typosquat Similarity, O(1) Threat Intel Index & SSRF-Safe Redirect Resolution.
 """
+import ipaddress
 import json
+import socket
 from functools import lru_cache
-from typing import Dict, Optional, Tuple
-from urllib.parse import urlparse
+from typing import Dict, Optional, Set, Tuple
+from urllib.parse import urljoin, urlparse
+
+import httpx
+import idna
+import tldextract
+
 from app.core.config import settings
+
+# Offline PSL snapshot avoids outbound network calls during test or runtime extraction
+_EXTRACTOR = tldextract.TLDExtract(suffix_list_urls=(), fallback_to_snapshot=True)
+
+# Canonical Indian institutional domain stems protected from 1-2 char typosquatting
+PROTECTED_BRAND_STEMS = (
+    "onlinesbi",
+    "hdfcbank",
+    "icicibank",
+    "axisbank",
+    "pnbindia",
+    "bankofbaroda",
+    "canarabank",
+    "indiapost",
+    "incometax",
+    "uidai",
+    "epfindia",
+    "parivahan",
+    "irctc",
+    "paytm",
+    "phonepe",
+    "zerodha",
+)
 
 
 @lru_cache(maxsize=1)
 def load_trusted_registry() -> Dict:
     path = settings.DATA_DIR / "trusted_domains.json"
     if path.exists():
-        return json.loads(path.read_text(encoding="utf-8"))
-    return {
-        "regulatory_suffixes": [".bank.in", ".gov.in", ".nic.in", ".sbi"],
-        "official_brands": {},
-        "brand_keywords": [],
-        "risky_tlds": ["xyz", "top", "tk", "ml", "ga", "cf", "buzz", "click"],
-        "url_shorteners": ["bit.ly", "tinyurl.com", "t.co", "cutt.ly"],
-        "known_malicious_indicators": [],
+        data = json.loads(path.read_text(encoding="utf-8"))
+    else:
+        data = {
+            "regulatory_suffixes": [".bank.in", ".gov.in", ".nic.in", ".sbi"],
+            "official_brands": {},
+            "brand_keywords": [],
+            "risky_tlds": ["xyz", "top", "tk", "ml", "ga", "cf", "buzz", "click"],
+            "url_shorteners": ["bit.ly", "tinyurl.com", "t.co", "cutt.ly"],
+            "known_malicious_indicators": [],
+        }
+
+    # Build O(1) indexed structures alongside raw config
+    malicious_raw = data.get("known_malicious_indicators", [])
+    data["_intel_host_set"] = frozenset(ind.lower().strip() for ind in malicious_raw if "." in ind and "/" not in ind)
+    data["_intel_substrs"] = tuple(ind.lower().strip() for ind in malicious_raw)
+    data["_official_host_map"] = {
+        dom.lower(): brand
+        for brand, doms in data.get("official_brands", {}).items()
+        for dom in doms
     }
+    return data
 
 
 def extract_host(url: str) -> str:
@@ -32,16 +74,26 @@ def extract_host(url: str) -> str:
     return (parsed.hostname or "").lower().rstrip(".")
 
 
+def extract_domain_parts(host: str) -> Tuple[str, str, str, str]:
+    """Return (subdomain, domain_stem, suffix, registered_domain) via offline PSL."""
+    if not host:
+        return "", "", "", ""
+    ext = _EXTRACTOR(host)
+    reg = f"{ext.domain}.{ext.suffix}" if ext.domain and ext.suffix else host
+    return ext.subdomain.lower(), ext.domain.lower(), ext.suffix.lower(), reg.lower()
+
+
 def is_official_domain(host: str) -> Tuple[bool, Optional[str]]:
     if not host:
         return False, None
     registry = load_trusted_registry()
 
-    for brand_name, domains in registry.get("official_brands", {}).items():
-        for domain in domains:
-            d = domain.lower()
-            if host == d or host.endswith("." + d):
-                return True, brand_name
+    official_map: Dict[str, str] = registry.get("_official_host_map", {})
+    if host in official_map:
+        return True, official_map[host]
+    for dom, brand in official_map.items():
+        if host.endswith("." + dom):
+            return True, brand
 
     for suffix in registry.get("regulatory_suffixes", []):
         s = suffix.lower()
@@ -59,23 +111,160 @@ def check_brand_in_subdomain_or_host(host: str, full_url: str) -> Optional[str]:
         return None
 
     registry = load_trusted_registry()
-    haystack = f"{host} {urlparse(full_url if '://' in full_url else 'http://' + full_url).path}".lower()
+    parsed = urlparse(full_url if "://" in full_url else "http://" + full_url)
+    subdomain, stem, _, _ = extract_domain_parts(host)
+    haystack = f"{subdomain} {stem} {parsed.path}".lower()
     for kw in registry.get("brand_keywords", []):
         if kw in haystack:
             return kw
     return None
 
 
+def detect_idn_homograph(host: str) -> Tuple[bool, Optional[str]]:
+    """Detect Punycode (xn--) or non-ASCII homograph spoofing inside host labels."""
+    if not host:
+        return False, None
+    has_punycode = any(label.startswith("xn--") for label in host.split("."))
+    has_non_ascii = any(ord(ch) > 127 for ch in host)
+    if not has_punycode and not has_non_ascii:
+        return False, None
+
+    try:
+        decoded = idna.decode(host) if has_punycode else host
+    except idna.IDNAError:
+        decoded = host
+    return True, decoded
+
+
+def _damerau_levenshtein(a: str, b: str) -> int:
+    """Compute Damerau-Levenshtein edit distance for adjacent transpositions & typos."""
+    la, lb = len(a), len(b)
+    if abs(la - lb) > 2:
+        return 3
+    dp = [[0] * (lb + 1) for _ in range(la + 1)]
+    for i in range(la + 1):
+        dp[i][0] = i
+    for j in range(lb + 1):
+        dp[0][j] = j
+    for i in range(1, la + 1):
+        for j in range(1, lb + 1):
+            cost = 0 if a[i - 1] == b[j - 1] else 1
+            dp[i][j] = min(
+                dp[i - 1][j] + 1,
+                dp[i][j - 1] + 1,
+                dp[i - 1][j - 1] + cost,
+            )
+            if i > 1 and j > 1 and a[i - 1] == b[j - 2] and a[i - 2] == b[j - 1]:
+                dp[i][j] = min(dp[i][j], dp[i - 2][j - 2] + 1)
+    return dp[la][lb]
+
+
+def detect_typosquat_brand(host: str) -> Optional[Tuple[str, int]]:
+    """Check if the registered domain stem is 1-2 edits away from a protected Indian brand."""
+    official, _ = is_official_domain(host)
+    if official:
+        return None
+    _, stem, _, _ = extract_domain_parts(host)
+    if not stem or len(stem) < 4:
+        return None
+
+    # Ignore hyphens when comparing against canonical brand stems (e.g., hdfc-bnk vs hdfcbank)
+    compact_stem = stem.replace("-", "")
+    best: Optional[Tuple[str, int]] = None
+    for protected in PROTECTED_BRAND_STEMS:
+        if compact_stem == protected:
+            continue
+        dist = _damerau_levenshtein(compact_stem, protected)
+        max_allowed = 1 if len(protected) <= 5 else 2
+        if 1 <= dist <= max_allowed:
+            if best is None or dist < best[1]:
+                best = (protected, dist)
+    return best
+
+
+def _is_public_routable_host(host: str) -> bool:
+    """SSRF guard: reject private, loopback, link-local, multicast, or unresolved hosts."""
+    if not host:
+        return False
+    try:
+        infos = socket.getaddrinfo(host, None)
+    except OSError:
+        return False
+    for _, _, _, _, sockaddr in infos:
+        ip_str = sockaddr[0]
+        try:
+            ip_obj = ipaddress.ip_address(ip_str)
+        except ValueError:
+            return False
+        if (
+            ip_obj.is_private
+            or ip_obj.is_loopback
+            or ip_obj.is_link_local
+            or ip_obj.is_multicast
+            or ip_obj.is_reserved
+            or ip_obj.is_unspecified
+        ):
+            return False
+    return True
+
+
+def resolve_safe_redirect(url: str, max_hops: int = 3, timeout: float = 1.5) -> Optional[str]:
+    """
+    Resolve HTTP redirect location for URL shorteners with strict SSRF CIDR protections.
+    Returns final expanded URL if different from input, otherwise None.
+    """
+    current = url if "://" in url else f"https://{url}"
+    try:
+        with httpx.Client(follow_redirects=False, timeout=timeout) as client:
+            for _ in range(max_hops):
+                parsed = urlparse(current)
+                if parsed.scheme not in ("http", "https") or not parsed.hostname:
+                    return None
+                if not _is_public_routable_host(parsed.hostname):
+                    return None
+                resp = client.head(current)
+                if resp.status_code in (301, 302, 303, 307, 308):
+                    loc = resp.headers.get("location")
+                    if not loc:
+                        break
+                    current = urljoin(current, loc)
+                else:
+                    break
+    except Exception:
+        return None
+    return current if current != url else None
+
+
 def check_threat_intel(url: str, host: str) -> Optional[Dict]:
     registry = load_trusted_registry()
-    url_lower = url.lower()
-    for indicator in registry.get("known_malicious_indicators", []):
-        ind = indicator.lower()
-        if host == ind or host.endswith("." + ind) or ind in url_lower:
+    host_set: Set[str] = registry.get("_intel_host_set", frozenset())
+
+    # O(1) exact & parent domain lookup
+    if host in host_set:
+        return {
+            "match_type": "domain",
+            "feed": "JPCERT/CC + URLhaus Cache",
+            "confidence": 0.99,
+            "indicator": host,
+        }
+    parts = host.split(".")
+    for i in range(1, len(parts) - 1):
+        parent = ".".join(parts[i:])
+        if parent in host_set:
             return {
                 "match_type": "domain",
                 "feed": "JPCERT/CC + URLhaus Cache",
                 "confidence": 0.99,
+                "indicator": parent,
+            }
+
+    url_lower = url.lower()
+    for indicator in registry.get("_intel_substrs", ()):
+        if indicator in url_lower:
+            return {
+                "match_type": "url_indicator",
+                "feed": "JPCERT/CC + URLhaus Cache",
+                "confidence": 0.98,
                 "indicator": indicator,
             }
     return None

@@ -91,16 +91,28 @@ def analyze_message_heuristics(text: str) -> Dict:
     xai: List[XAIAttributionItem] = []
     points = 0.0
 
-    # Check genuine OTP/transaction notice safety signal
-    is_genuine_warning = "do not share otp" in text_lower or "if not done by you" in text_lower
-    if is_genuine_warning and not entities.urls:
+    matched_urgency = [w for w in URGENCY_WORDS if w in text_lower]
+    matched_threats = [w for w in THREAT_WORDS if w in text_lower]
+    matched_lures = [w for w in LURE_WORDS if w in text_lower]
+
+    # Genuine OTP/transaction advisory only applies when zero phishing/scam triggers exist
+    has_advisory_phrase = "do not share otp" in text_lower or "if not done by you" in text_lower
+    is_genuine_warning = (
+        has_advisory_phrase
+        and not entities.urls
+        and not matched_threats
+        and not matched_urgency
+        and not matched_lures
+        and not entities.phone_numbers
+    )
+    if is_genuine_warning:
         rules.append(
             FiredRule(
                 rule_id="MSG_GENUINE_ADVISORY",
                 name="Genuine Security Advisory Pattern",
                 severity=Severity.INFO,
                 weight=-25.0,
-                description="Message explicitly warns user not to share OTP and contains no phishing URL.",
+                description="Message explicitly warns user not to share OTP and contains no urgent scam triggers or phishing links.",
                 matched_value="do not share otp",
             )
         )
@@ -109,12 +121,11 @@ def analyze_message_heuristics(text: str) -> Dict:
                 name="Anti-Fraud Warning",
                 category="trust",
                 impact=-0.25,
-                description="Contains official 'do not share OTP' safety language with no external link.",
+                description="Contains official 'do not share OTP' safety language with no urgency/lure triggers.",
             )
         )
         points -= 25.0
 
-    matched_urgency = [w for w in URGENCY_WORDS if w in text_lower]
     if matched_urgency:
         rules.append(
             FiredRule(
@@ -137,7 +148,6 @@ def analyze_message_heuristics(text: str) -> Dict:
         )
         points += 20.0
 
-    matched_threats = [w for w in THREAT_WORDS if w in text_lower]
     if matched_threats:
         rules.append(
             FiredRule(
@@ -160,7 +170,6 @@ def analyze_message_heuristics(text: str) -> Dict:
         )
         points += 25.0
 
-    matched_lures = [w for w in LURE_WORDS if w in text_lower]
     if matched_lures:
         rules.append(
             FiredRule(
@@ -201,12 +210,14 @@ def analyze_message_heuristics(text: str) -> Dict:
     models = get_ml_models()
     ml_prob, top_features = models.predict_text_prob(cleaned)
 
-    heuristic_score = max(0.0, min(100.0, points))
-    ml_score = ml_prob * 100.0
-    combined = 0.65 * heuristic_score + 0.35 * ml_score
-    if is_genuine_warning and not entities.urls and not matched_threats:
-        combined = min(combined, 15.0)
-    final_score = int(round(max(0.0, min(100.0, combined))))
+    final_score = models.predict_fused_score(
+        heuristic_points=points,
+        ml_prob=ml_prob,
+        rule_count=len(rules),
+        has_external_url=bool(entities.urls),
+    )
+    if is_genuine_warning:
+        final_score = min(final_score, 15)
 
     return {
         "score": final_score,

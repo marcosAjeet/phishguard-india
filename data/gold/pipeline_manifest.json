@@ -1,6 +1,10 @@
 {
-  "bronze_count": 30,
-  "silver_count": 30,
-  "gold_count": 30,
-  "refreshed_at": "2026-12-03T14:24:52.734318+00:00"
+  "bronze_count": 120,
+  "silver_count": 120,
+  "gold_count": 120,
+  "feedback_ingested": 0,
+  "url_bronze_count": 120,
+  "url_silver_count": 120,
+  "url_gold_count": 120,
+  "refreshed_at": "2026-12-03T19:39:40.705467+00:00"
 }

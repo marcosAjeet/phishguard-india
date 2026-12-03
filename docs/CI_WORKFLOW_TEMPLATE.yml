@@ -22,11 +22,11 @@ jobs:
       - name: Install backend dependencies
         run: pip install -r backend/requirements.txt
 
-      - name: Run Medallion ETL idempotency & Pytest suite
+      - name: Run Medallion ETL, Holdout Gate, Artifact Training & Pytest
         env:
           PYTHONPATH: ${{ github.workspace }}/backend
         run: |
-          python backend/ml/data_pipeline.py
+          python backend/ml/train.py
           pytest backend/tests -v --cov=backend/app --cov-report=term-missing
 
   frontend-verify:

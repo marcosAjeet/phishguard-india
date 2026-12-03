@@ -26,3 +26,13 @@ class ScanHistory(Base):
         Index("ix_scan_verdict_created", "verdict", "created_at"),
         Index("ix_scan_type_created", "analysis_type", "created_at"),
     )
+
+
+class ScanFeedback(Base):
+    __tablename__ = "scan_feedback"
+
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    request_id = Column(String(64), index=True, nullable=False)
+    true_label = Column(String(20), nullable=False)  # safe | suspicious | phishing
+    notes = Column(String(500), nullable=True)
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc), nullable=False, index=True)

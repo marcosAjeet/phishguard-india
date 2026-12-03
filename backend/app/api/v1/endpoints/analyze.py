@@ -79,14 +79,17 @@ async def analyze_image_endpoint(file: UploadFile = File(...), db: Session = Dep
         raise HTTPException(status_code=413, detail="Image exceeds 5 MB limit")
 
     req_id = str(uuid.uuid4())
-    qr_detected, decoded_payload, result = analyze_image(content, filename=file.filename or "upload.png")
-    preview = decoded_payload or f"[Image: {file.filename}]"
-    _save_scan(db, req_id, "image", preview, result)
+    img_out = analyze_image(content, filename=file.filename or "upload.png")
+    preview = img_out["decoded_payload"] or img_out["ocr_text"] or f"[Image: {file.filename}]"
+    _save_scan(db, req_id, "image", preview, img_out["result"])
     return ImageAnalyzeResponse(
         request_id=req_id,
-        qr_detected=qr_detected,
-        decoded_payload=decoded_payload,
-        result=result,
+        qr_detected=img_out["qr_detected"],
+        ocr_detected=img_out["ocr_detected"],
+        decoded_payload=img_out["decoded_payload"],
+        ocr_text=img_out["ocr_text"],
+        upi_details=img_out["upi_details"],
+        result=img_out["result"],
     )
 
 
