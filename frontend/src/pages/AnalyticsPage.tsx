@@ -3,7 +3,7 @@ import { BarChart3, TrendingUp, Shield } from 'lucide-react';
 import { api } from '../services/api';
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
-  Cell, LineChart, Line, LabelList,
+  Cell, LineChart, Line, LabelList, Legend,
 } from 'recharts';
 import { LoadingOverlay } from '../components/ui/LoadingSpinner';
 import { format } from 'date-fns';
@@ -105,6 +105,7 @@ export function AnalyticsPage() {
                 />
                 <YAxis domain={[0, 'auto']} allowDecimals={false} tick={{ fontSize: 11, fontFamily: 'JetBrains Mono' }} />
                 <Tooltip />
+                <Legend verticalAlign="top" height={28} iconType="circle" wrapperStyle={{ fontSize: '12px' }} />
                 <Line type="monotone" dataKey="Phishing" stroke="#D55E00" strokeWidth={2} dot={{ r: 3 }} />
                 <Line type="monotone" dataKey="Suspicious" stroke="#E69F00" strokeWidth={2} dot={{ r: 3 }} />
                 <Line type="monotone" dataKey="Safe" stroke="#0072B2" strokeWidth={2} dot={{ r: 3 }} />

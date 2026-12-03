@@ -40,8 +40,26 @@ export function Layout({ children }: { children?: React.ReactNode } = {}) {
     setMobileMenuOpen(false);
   }, [location]);
 
+  useEffect(() => {
+    if (!mobileMenuOpen && !emergencyModalOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setMobileMenuOpen(false);
+        setEmergencyModalOpen(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [mobileMenuOpen, emergencyModalOpen]);
+
   return (
     <div className="min-h-screen bg-ink-lightBg dark:bg-ink-bg text-ink-lightText dark:text-ink-text flex flex-col font-sans">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:px-3 focus:py-2 focus:rounded-md focus:bg-accent focus:text-white focus:text-xs focus:font-medium"
+      >
+        Skip to main content
+      </a>
       <header className="sticky top-0 z-40 h-14 bg-ink-lightCard dark:bg-ink-deepest border-b">
         <div className="max-w-[1440px] mx-auto h-full px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-4">
           <NavLink to="/analyze" className="flex items-center gap-2.5 shrink-0 text-ink-lightText dark:text-ink-text">
@@ -74,8 +92,8 @@ export function Layout({ children }: { children?: React.ReactNode } = {}) {
 
           <div className="flex items-center gap-2 shrink-0">
             <span className="hidden xl:inline-flex items-center gap-2 px-2.5 h-8 text-xs font-mono tabular-nums text-ink-lightMuted dark:text-ink-muted">
-              <span className="w-1.5 h-1.5 rounded-full bg-risk-safe dark:bg-risk-safeDark" />
-              19,756 signatures
+              <span className="w-1.5 h-1.5 rounded-full bg-risk-safe dark:bg-risk-safeDark" aria-hidden="true" />
+              Hybrid ML + Rules
             </span>
 
             <button
@@ -109,6 +127,7 @@ export function Layout({ children }: { children?: React.ReactNode } = {}) {
               className="lg:hidden w-8 h-8 rounded-md flex items-center justify-center border text-ink-lightSecondary dark:text-ink-secondary"
               onClick={() => setMobileMenuOpen(true)}
               aria-label="Open navigation menu"
+              aria-expanded={mobileMenuOpen}
             >
               {mobileMenuOpen ? <X className="w-4 h-4" strokeWidth={1.5} /> : <Menu className="w-4 h-4" strokeWidth={1.5} />}
             </button>
@@ -117,16 +136,20 @@ export function Layout({ children }: { children?: React.ReactNode } = {}) {
       </header>
 
       {mobileMenuOpen && (
-        <div className="fixed inset-0 z-50 lg:hidden">
+        <div className="fixed inset-0 z-50 lg:hidden" role="dialog" aria-modal="true" aria-labelledby="mobile-nav-title">
           <div className="fixed inset-0 bg-black/50" onClick={() => setMobileMenuOpen(false)} aria-hidden="true" />
           <aside className="fixed inset-y-0 right-0 w-72 bg-ink-lightCard dark:bg-ink-card border-l p-5 flex flex-col justify-between">
             <div>
               <div className="flex items-center justify-between pb-4 border-b">
                 <div className="flex items-center gap-2.5">
                   <Shield className="w-4 h-4 text-accent dark:text-accent-dark" strokeWidth={1.75} />
-                  <span className="font-medium text-sm">PhishGuard</span>
+                  <span id="mobile-nav-title" className="font-medium text-sm">PhishGuard</span>
                 </div>
-                <button onClick={() => setMobileMenuOpen(false)} className="w-8 h-8 rounded-md flex items-center justify-center text-ink-lightMuted dark:text-ink-muted">
+                <button
+                  onClick={() => setMobileMenuOpen(false)}
+                  aria-label="Close navigation menu"
+                  className="w-8 h-8 rounded-md flex items-center justify-center text-ink-lightMuted dark:text-ink-muted"
+                >
                   <X className="w-4 h-4" strokeWidth={1.5} />
                 </button>
               </div>
@@ -162,15 +185,19 @@ export function Layout({ children }: { children?: React.ReactNode } = {}) {
       )}
 
       {emergencyModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-          <div className="fixed inset-0 bg-black/50" onClick={() => setEmergencyModalOpen(false)} />
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="emergency-modal-title">
+          <div className="fixed inset-0 bg-black/50" onClick={() => setEmergencyModalOpen(false)} aria-hidden="true" />
           <div className="relative w-full max-w-md rounded-xl bg-ink-lightCard dark:bg-ink-card border shadow-lg p-6">
             <div className="flex items-center justify-between pb-4 border-b">
               <div>
-                <h3 className="text-base font-medium">Emergency response</h3>
+                <h3 id="emergency-modal-title" className="text-base font-medium">Emergency response</h3>
                 <p className="text-xs text-ink-lightMuted dark:text-ink-muted mt-0.5">National Cyber Crime Reporting Portal</p>
               </div>
-              <button onClick={() => setEmergencyModalOpen(false)} className="w-8 h-8 rounded-md flex items-center justify-center text-ink-lightMuted dark:text-ink-muted">
+              <button
+                onClick={() => setEmergencyModalOpen(false)}
+                aria-label="Close emergency response modal"
+                className="w-8 h-8 rounded-md flex items-center justify-center text-ink-lightMuted dark:text-ink-muted"
+              >
                 <X className="w-4 h-4" strokeWidth={1.5} />
               </button>
             </div>
@@ -192,7 +219,7 @@ export function Layout({ children }: { children?: React.ReactNode } = {}) {
         </div>
       )}
 
-      <main className="flex-1 max-w-[1440px] w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8" role="main">
+      <main id="main-content" tabIndex={-1} className="flex-1 max-w-[1440px] w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 focus:outline-none" role="main">
         {children || <Outlet />}
       </main>
 
