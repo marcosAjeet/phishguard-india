@@ -365,7 +365,7 @@ export function AnalyzePage() {
       </div>
 
       {result && (
-        <div className="space-y-4 pt-2 animate-in">
+        <div className="space-y-4 pt-2 animate-in" aria-live="polite">
           {result.threat_intel_match && (
             <div className="p-4 rounded-xl bg-ink-lightCard dark:bg-ink-card border border-risk-phishing/30 flex flex-wrap items-center justify-between gap-4">
               <div className="flex items-center gap-3">
@@ -439,7 +439,14 @@ export function AnalyzePage() {
                     <div className="px-3 py-2 rounded-md bg-ink-lightRaised/60 dark:bg-ink-raised/60 border flex items-center justify-between gap-2 text-xs font-mono">
                       <span className="text-ink-lightMuted dark:text-ink-muted shrink-0">SHA-256</span>
                       <span className="text-ink-lightSecondary dark:text-ink-secondary truncate">{result.input_hash}</span>
-                      <button type="button" onClick={() => copyText(result.input_hash, 'SHA-256 hash')} className="text-ink-lightMuted hover:text-ink-lightText shrink-0"><Copy className="w-3.5 h-3.5" strokeWidth={1.5} /></button>
+                      <button
+                        type="button"
+                        onClick={() => copyText(result.input_hash, 'SHA-256 hash')}
+                        aria-label="Copy SHA-256 hash"
+                        className="text-ink-lightMuted hover:text-ink-lightText shrink-0"
+                      >
+                        <Copy className="w-3.5 h-3.5" strokeWidth={1.5} />
+                      </button>
                     </div>
                   </div>
                 </div>

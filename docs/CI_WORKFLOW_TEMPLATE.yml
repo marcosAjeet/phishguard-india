@@ -1,0 +1,57 @@
+name: PhishGuard CI
+
+on:
+  push:
+    branches: [main, "feat/**", "fix/**"]
+  pull_request:
+    branches: [main]
+
+jobs:
+  backend-verify:
+    name: Backend Pipeline & Pytest
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+
+      - name: Install backend dependencies
+        run: pip install -r backend/requirements.txt
+
+      - name: Run Medallion ETL idempotency & Pytest suite
+        env:
+          PYTHONPATH: ${{ github.workspace }}/backend
+        run: |
+          python backend/ml/data_pipeline.py
+          pytest backend/tests -v --cov=backend/app --cov-report=term-missing
+
+  frontend-verify:
+    name: Frontend Typecheck, Vitest & Build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: TypeScript typecheck
+        run: npm run typecheck
+
+      - name: Run Vitest component suite
+        run: npm test -- --run
+
+      - name: Build production bundle
+        run: npm run build

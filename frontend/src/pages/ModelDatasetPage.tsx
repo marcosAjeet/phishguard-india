@@ -23,7 +23,9 @@ export function ModelDatasetPage() {
     <div className="space-y-6 animate-in">
       <div>
         <h1 className="text-2xl sm:text-3xl font-medium tracking-tight">Models & datasets</h1>
-        <p className="text-sm text-ink-lightSecondary dark:text-ink-secondary mt-1">Evaluation benchmarks, fraud category metrics, and threat intelligence feeds</p>
+        <p className="text-sm text-ink-lightSecondary dark:text-ink-secondary mt-1">
+          Reference evaluation benchmarks across public corpora alongside our curated 30-row Gold Indian SMS corpus
+        </p>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
@@ -61,7 +63,13 @@ export function ModelDatasetPage() {
       </div>
 
       <div className="card overflow-hidden">
-        <div className="card-header"><div className="flex items-center gap-2"><Target className="w-4 h-4 text-ink-lightMuted" strokeWidth={1.5} /><h3 className="text-sm font-medium">Fraud subtype evaluation</h3></div></div>
+        <div className="card-header">
+          <div className="flex items-center gap-2">
+            <Target className="w-4 h-4 text-ink-lightMuted" strokeWidth={1.5} />
+            <h3 className="text-sm font-medium">Reference benchmark evaluation by subtype</h3>
+          </div>
+          <span className="text-xs font-mono text-ink-lightMuted">Offline reference eval</span>
+        </div>
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead className="bg-ink-lightRaised/60 dark:bg-ink-raised/60 border-b"><tr><th className="py-3 px-5">Category</th><th className="py-3 px-5 text-right">Precision</th><th className="py-3 px-5 text-right">Recall</th><th className="py-3 px-5 text-right">F1-score</th><th className="py-3 px-5 text-right">Support</th></tr></thead>
