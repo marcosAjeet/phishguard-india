@@ -1,0 +1,213 @@
+import { Outlet, NavLink, useLocation } from 'react-router-dom';
+import { useState, useEffect } from 'react';
+import { clsx } from 'clsx';
+import {
+  Shield, History, BarChart3, FileText, Brain, Info,
+  Menu, X, Sun, Moon, Github, PhoneCall, ExternalLink,
+} from 'lucide-react';
+
+const navigation = [
+  { name: 'Inspect', href: '/analyze', icon: Shield },
+  { name: 'History', href: '/history', icon: History },
+  { name: 'Analytics', href: '/analytics', icon: BarChart3 },
+  { name: 'Batch', href: '/batch', icon: FileText },
+  { name: 'Models', href: '/model-dataset', icon: Brain },
+  { name: 'About', href: '/about', icon: Info },
+];
+
+export function Layout({ children }: { children?: React.ReactNode } = {}) {
+  const [isDark, setIsDark] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [emergencyModalOpen, setEmergencyModalOpen] = useState(false);
+  const location = useLocation();
+
+  useEffect(() => {
+    const savedTheme = localStorage.getItem('theme');
+    const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+    const shouldBeDark = savedTheme ? savedTheme === 'dark' : prefersDark;
+    setIsDark(shouldBeDark);
+    document.documentElement.classList.toggle('dark', shouldBeDark);
+  }, []);
+
+  const toggleTheme = () => {
+    const newTheme = !isDark;
+    setIsDark(newTheme);
+    localStorage.setItem('theme', newTheme ? 'dark' : 'light');
+    document.documentElement.classList.toggle('dark', newTheme);
+  };
+
+  useEffect(() => {
+    setMobileMenuOpen(false);
+  }, [location]);
+
+  return (
+    <div className="min-h-screen bg-ink-lightBg dark:bg-ink-bg text-ink-lightText dark:text-ink-text flex flex-col font-sans">
+      <header className="sticky top-0 z-40 h-14 bg-ink-lightCard dark:bg-ink-deepest border-b">
+        <div className="max-w-[1440px] mx-auto h-full px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-4">
+          <NavLink to="/analyze" className="flex items-center gap-2.5 shrink-0 text-ink-lightText dark:text-ink-text">
+            <Shield className="w-5 h-5 text-accent dark:text-accent-dark" strokeWidth={1.75} />
+            <span className="text-base font-medium tracking-tight">PhishGuard</span>
+          </NavLink>
+
+          <nav className="hidden lg:flex items-center gap-1" aria-label="Main navigation">
+            {navigation.map((item) => {
+              const Icon = item.icon;
+              const isActive = location.pathname === item.href;
+              return (
+                <NavLink
+                  key={item.name}
+                  to={item.href}
+                  className={clsx(
+                    'flex items-center gap-2 px-3 h-8 rounded-md text-sm font-medium select-none transition-colors duration-150 ease-unslop',
+                    isActive
+                      ? 'bg-ink-lightRaised dark:bg-ink-raised text-ink-lightText dark:text-ink-text border'
+                      : 'text-ink-lightSecondary dark:text-ink-secondary hover:text-ink-lightText dark:hover:text-ink-text hover:bg-ink-lightRaised/60 dark:hover:bg-ink-raised/60 border border-transparent'
+                  )}
+                  aria-current={isActive ? 'page' : undefined}
+                >
+                  <Icon className={clsx('w-4 h-4 shrink-0', isActive ? 'text-ink-lightText dark:text-ink-text' : 'text-ink-lightMuted dark:text-ink-muted')} strokeWidth={1.5} />
+                  <span>{item.name}</span>
+                </NavLink>
+              );
+            })}
+          </nav>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <span className="hidden xl:inline-flex items-center gap-2 px-2.5 h-8 text-xs font-mono tabular-nums text-ink-lightMuted dark:text-ink-muted">
+              <span className="w-1.5 h-1.5 rounded-full bg-risk-safe dark:bg-risk-safeDark" />
+              19,756 signatures
+            </span>
+
+            <button
+              onClick={() => setEmergencyModalOpen(true)}
+              className="hidden sm:inline-flex items-center gap-1.5 px-3 h-8 rounded-md text-xs font-medium border text-ink-lightSecondary dark:text-ink-secondary hover:text-ink-lightText dark:hover:text-ink-text hover:bg-ink-lightRaised dark:hover:bg-ink-raised transition-colors duration-150 ease-unslop"
+              title="National Cyber Crime Helpline 1930"
+            >
+              <PhoneCall className="w-3.5 h-3.5 text-risk-phishing dark:text-risk-phishingDark" strokeWidth={1.5} />
+              <span>Helpline 1930</span>
+            </button>
+
+            <button
+              onClick={toggleTheme}
+              className="w-8 h-8 rounded-md flex items-center justify-center border text-ink-lightSecondary dark:text-ink-secondary hover:text-ink-lightText dark:hover:text-ink-text hover:bg-ink-lightRaised dark:hover:bg-ink-raised transition-colors duration-150 ease-unslop"
+              aria-label={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
+            >
+              {isDark ? <Sun className="w-4 h-4" strokeWidth={1.5} /> : <Moon className="w-4 h-4" strokeWidth={1.5} />}
+            </button>
+
+            <a
+              href="https://github.com/marcosAjeet/phishguard-india"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="hidden md:flex w-8 h-8 rounded-md items-center justify-center border text-ink-lightSecondary dark:text-ink-secondary hover:text-ink-lightText dark:hover:text-ink-text hover:bg-ink-lightRaised dark:hover:bg-ink-raised transition-colors duration-150 ease-unslop"
+              aria-label="GitHub Repository"
+            >
+              <Github className="w-4 h-4" strokeWidth={1.5} />
+            </a>
+
+            <button
+              className="lg:hidden w-8 h-8 rounded-md flex items-center justify-center border text-ink-lightSecondary dark:text-ink-secondary"
+              onClick={() => setMobileMenuOpen(true)}
+              aria-label="Open navigation menu"
+            >
+              {mobileMenuOpen ? <X className="w-4 h-4" strokeWidth={1.5} /> : <Menu className="w-4 h-4" strokeWidth={1.5} />}
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {mobileMenuOpen && (
+        <div className="fixed inset-0 z-50 lg:hidden">
+          <div className="fixed inset-0 bg-black/50" onClick={() => setMobileMenuOpen(false)} aria-hidden="true" />
+          <aside className="fixed inset-y-0 right-0 w-72 bg-ink-lightCard dark:bg-ink-card border-l p-5 flex flex-col justify-between">
+            <div>
+              <div className="flex items-center justify-between pb-4 border-b">
+                <div className="flex items-center gap-2.5">
+                  <Shield className="w-4 h-4 text-accent dark:text-accent-dark" strokeWidth={1.75} />
+                  <span className="font-medium text-sm">PhishGuard</span>
+                </div>
+                <button onClick={() => setMobileMenuOpen(false)} className="w-8 h-8 rounded-md flex items-center justify-center text-ink-lightMuted dark:text-ink-muted">
+                  <X className="w-4 h-4" strokeWidth={1.5} />
+                </button>
+              </div>
+              <nav className="mt-4 space-y-1">
+                {navigation.map((item) => {
+                  const Icon = item.icon;
+                  const isActive = location.pathname === item.href;
+                  return (
+                    <NavLink
+                      key={item.name}
+                      to={item.href}
+                      onClick={() => setMobileMenuOpen(false)}
+                      className={clsx(
+                        'flex items-center gap-2.5 px-3 h-9 rounded-md text-sm font-medium transition-colors duration-150 ease-unslop',
+                        isActive ? 'bg-ink-lightRaised dark:bg-ink-raised text-ink-lightText dark:text-ink-text border' : 'text-ink-lightSecondary dark:text-ink-secondary'
+                      )}
+                    >
+                      <Icon className="w-4 h-4 shrink-0" strokeWidth={1.5} />
+                      <span>{item.name}</span>
+                    </NavLink>
+                  );
+                })}
+              </nav>
+            </div>
+            <div className="pt-4 border-t">
+              <a href="tel:1930" className="flex items-center justify-center gap-2 w-full h-9 rounded-md border text-xs font-medium text-risk-phishing dark:text-risk-phishingDark">
+                <PhoneCall className="w-3.5 h-3.5" strokeWidth={1.5} />
+                Call helpline 1930
+              </a>
+            </div>
+          </aside>
+        </div>
+      )}
+
+      {emergencyModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div className="fixed inset-0 bg-black/50" onClick={() => setEmergencyModalOpen(false)} />
+          <div className="relative w-full max-w-md rounded-xl bg-ink-lightCard dark:bg-ink-card border shadow-lg p-6">
+            <div className="flex items-center justify-between pb-4 border-b">
+              <div>
+                <h3 className="text-base font-medium">Emergency response</h3>
+                <p className="text-xs text-ink-lightMuted dark:text-ink-muted mt-0.5">National Cyber Crime Reporting Portal</p>
+              </div>
+              <button onClick={() => setEmergencyModalOpen(false)} className="w-8 h-8 rounded-md flex items-center justify-center text-ink-lightMuted dark:text-ink-muted">
+                <X className="w-4 h-4" strokeWidth={1.5} />
+              </button>
+            </div>
+            <div className="py-4 space-y-3">
+              <p className="text-xs text-ink-lightSecondary dark:text-ink-secondary leading-relaxed p-3 rounded-md bg-ink-lightRaised dark:bg-ink-raised border">
+                Golden hour protocol: reporting unauthorized transfers within 2–3 hours helps freeze beneficiary accounts before cash-out.
+              </p>
+              <a href="tel:1930" className="flex items-center justify-between p-3 rounded-md bg-risk-phishing dark:bg-risk-phishingDark text-white text-sm font-medium">
+                <span className="flex items-center gap-2"><PhoneCall className="w-4 h-4" strokeWidth={1.5} />Dial helpline 1930</span>
+                <span className="text-xs font-mono opacity-90">Toll-free 24x7</span>
+              </a>
+              <a href="https://cybercrime.gov.in" target="_blank" rel="noopener noreferrer" className="flex items-center justify-between p-3 rounded-md bg-ink-lightRaised dark:bg-ink-raised border text-xs font-medium">
+                <span className="flex items-center gap-2"><ExternalLink className="w-4 h-4 text-ink-lightMuted dark:text-ink-muted" strokeWidth={1.5} />Report on cybercrime.gov.in</span>
+                <ExternalLink className="w-3.5 h-3.5 text-ink-lightMuted dark:text-ink-muted" strokeWidth={1.5} />
+              </a>
+            </div>
+            <button onClick={() => setEmergencyModalOpen(false)} className="btn-outline w-full h-9 text-xs">Close</button>
+          </div>
+        </div>
+      )}
+
+      <main className="flex-1 max-w-[1440px] w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8" role="main">
+        {children || <Outlet />}
+      </main>
+
+      <footer className="border-t py-4 text-xs text-ink-lightMuted dark:text-ink-muted">
+        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-3">
+          <span>PhishGuard Threat Inspection Console</span>
+          <div className="flex items-center gap-4 font-mono">
+            <a href="https://github.com/JPCERTCC/phishurl-list" target="_blank" rel="noopener noreferrer" className="hover:text-ink-lightText dark:hover:text-ink-text">JPCERT/CC</a>
+            <a href="https://urlhaus.abuse.ch" target="_blank" rel="noopener noreferrer" className="hover:text-ink-lightText dark:hover:text-ink-text">URLhaus</a>
+            <a href="https://cybercrime.gov.in" target="_blank" rel="noopener noreferrer" className="hover:text-ink-lightText dark:hover:text-ink-text">cybercrime.gov.in</a>
+          </div>
+        </div>
+      </footer>
+    </div>
+  );
+}
+
+export default Layout;

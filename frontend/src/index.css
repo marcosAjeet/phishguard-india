@@ -1,0 +1,137 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --toast-bg: #111827;
+    --toast-color: #f5f7fa;
+  }
+
+  .dark {
+    --toast-bg: #1a1e28;
+    --toast-color: #eef0f5;
+  }
+
+  * {
+    border-color: rgba(17, 24, 39, 0.08);
+  }
+
+  .dark * {
+    border-color: rgba(238, 240, 245, 0.08);
+  }
+
+  body {
+    @apply antialiased font-sans bg-ink-lightBg dark:bg-ink-bg text-ink-lightText dark:text-ink-text min-h-screen;
+  }
+
+  html {
+    @apply scroll-smooth;
+  }
+
+  :focus-visible {
+    @apply outline-none ring-2 ring-accent dark:ring-accent-dark ring-offset-2 ring-offset-ink-lightBg dark:ring-offset-ink-bg;
+  }
+}
+
+@layer components {
+  .bento-card,
+  .card {
+    @apply relative overflow-hidden rounded-xl border bg-ink-lightCard dark:bg-ink-card;
+    @apply shadow-[0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-none;
+    transition: border-color 150ms cubic-bezier(0.22, 1, 0.36, 1), background-color 150ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .bento-header,
+  .card-header {
+    @apply px-5 py-4 border-b flex items-center justify-between gap-4;
+  }
+
+  .bento-body,
+  .card-body {
+    @apply p-5;
+  }
+
+  .btn {
+    @apply inline-flex items-center justify-center gap-2 text-sm font-medium rounded-md select-none;
+    @apply disabled:opacity-40 disabled:cursor-not-allowed;
+    transition: background-color 150ms cubic-bezier(0.22, 1, 0.36, 1), border-color 150ms cubic-bezier(0.22, 1, 0.36, 1), color 150ms cubic-bezier(0.22, 1, 0.36, 1), transform 120ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .btn:active:not(:disabled) {
+    transform: scale(0.98);
+  }
+
+  .btn-primary {
+    @apply btn bg-ink-lightText dark:bg-ink-text text-white dark:text-ink-deepest px-4 py-2;
+    @apply hover:bg-ink-lightText/90 dark:hover:bg-ink-text/90;
+  }
+
+  .dark .btn-primary {
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  }
+
+  .btn-secondary {
+    @apply btn bg-ink-lightRaised dark:bg-ink-raised text-ink-lightText dark:text-ink-text px-4 py-2 border;
+    @apply hover:bg-ink-lightRaised/80 dark:hover:bg-ink-raised/80;
+  }
+
+  .btn-outline {
+    @apply btn border bg-transparent text-ink-lightSecondary dark:text-ink-secondary px-3.5 py-2;
+    @apply hover:bg-ink-lightRaised dark:hover:bg-ink-raised hover:text-ink-lightText dark:hover:text-ink-text;
+  }
+
+  .btn-danger {
+    @apply btn bg-risk-phishing dark:bg-risk-phishingDark text-white px-4 py-2;
+    @apply hover:opacity-90;
+  }
+
+  .btn-ghost {
+    @apply btn bg-transparent text-ink-lightSecondary dark:text-ink-secondary px-3 py-1.5;
+    @apply hover:bg-ink-lightRaised dark:hover:bg-ink-raised hover:text-ink-lightText dark:hover:text-ink-text;
+  }
+
+  .omnibar {
+    @apply relative flex flex-col w-full rounded-xl border bg-ink-lightCard dark:bg-ink-card;
+    @apply shadow-[0_8px_24px_rgba(0,0,0,0.06)] dark:shadow-none;
+    transition: border-color 150ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .omnibar-focus {
+    @apply border-accent dark:border-accent-dark;
+  }
+
+  .input {
+    @apply w-full px-3.5 py-2 text-sm bg-ink-lightCard dark:bg-ink-raised border rounded-md;
+    @apply text-ink-lightText dark:text-ink-text placeholder:text-ink-lightMuted dark:placeholder:text-ink-muted;
+    @apply focus:border-accent dark:focus:border-accent-dark focus:outline-none;
+    transition: border-color 150ms cubic-bezier(0.22, 1, 0.36, 1), background-color 150ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .label {
+    @apply block text-xs font-medium text-ink-lightSecondary dark:text-ink-secondary mb-1.5;
+  }
+
+  .link {
+    @apply text-accent dark:text-accent-dark font-medium underline-offset-4 hover:underline;
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+@keyframes unslopEnter {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-in {
+  animation: unslopEnter 320ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
