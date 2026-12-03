@@ -14,7 +14,7 @@
 | **Student 3** | API & Persistence | FastAPI endpoints, SQLite WAL mode, composite indexes, projected pagination, SQL stats pushdown | [stats.py](../backend/app/api/v1/endpoints/stats.py), [history.py](../backend/app/api/v1/endpoints/history.py) |
 | **Student 4** | Privacy, Security & Reliability | PII masking/hashing, rate limiter, online `.backup()` restore drill + RTO measurement | [masking.py](../backend/app/services/masking.py), [backup.py](../backend/app/db/backup.py) |
 | **Student 5** | Data Engineering & ML | Idempotent Bronze -> Silver -> Gold CSV pipeline + Random Forest / TF-IDF+LogReg trainers | [data_pipeline.py](../backend/ml/data_pipeline.py), [ml_models.py](../backend/app/services/ml_models.py) |
-| **Student 6** | QA, SRS & Release Readiness | Final SRS, DB Operations Runbook, GitHub Actions CI, pytest/Vitest & Playwright reality checks | [ci.yml](../.github/workflows/ci.yml), [DB_OPERATIONS_RUNBOOK.md](DB_OPERATIONS_RUNBOOK.md) |
+| **Student 6** | QA, SRS & Release Readiness | Final SRS, DB Operations Runbook, CI workflow template, pytest/Vitest & Playwright reality checks | [CI_WORKFLOW_TEMPLATE.yml](CI_WORKFLOW_TEMPLATE.yml), [DB_OPERATIONS_RUNBOOK.md](DB_OPERATIONS_RUNBOOK.md) |
 
 ---
 
@@ -25,7 +25,7 @@
 | Unverified UI claims (hardcoded metrics / threshold drift) | High (caught in review) | Aligned `RiskGauge` (`>60` Phishing) with backend rubric; clarified reference benchmark vs 30-row Gold corpus | Fixed & tested in Vitest |
 | Database lock / data loss during concurrent scans | Medium | SQLite WAL + `pool_pre_ping=True` + tested online restore drill (`PRAGMA integrity_check`) | Verified in `pytest` |
 | Monolithic frontend chart bundle bloat | Medium | Route-level `React.lazy` + Rollup `manualChunks` (`vendor-react`, `vendor-charts`, `vendor-icons`) | Verified in `vite build` |
-| Missing CI regression gate across commits | Medium | GitHub Actions workflow + `.gitattributes` LF normalization + feature-branch PR workflow | Configured in `.github/workflows/ci.yml` |
+| Missing CI regression gate across commits | Medium | GitHub Actions workflow template + `.gitattributes` LF normalization + feature-branch PR workflow | Ready in `docs/CI_WORKFLOW_TEMPLATE.yml` (move to `.github/workflows/ci.yml` with `workflow` scope) |
 
 ---
 
