@@ -7,7 +7,6 @@ Loads pre-trained artifacts from backend/ml/artifacts/ when present, with determ
 """
 import csv
 import math
-import re
 from collections import Counter
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
@@ -28,6 +27,7 @@ from app.services.brand_protection import (
     detect_typosquat_brand,
     extract_domain_parts,
     is_official_domain,
+    is_raw_ip_host,
     load_trusted_registry,
 )
 
@@ -57,8 +57,6 @@ SENSITIVE_KEYWORDS = (
     "refund", "blocked", "secure", "signin", "reward", "offer", "aadhaar", "otp", "pin",
 )
 
-IP_RE = re.compile(r"^(?:\d{1,3}\.){3}\d{1,3}$")
-
 
 def _shannon_entropy(s: str) -> float:
     if not s:
@@ -82,6 +80,7 @@ def extract_url_features(url: str) -> List[float]:
 
     subdomain, _, suffix, reg_domain = extract_domain_parts(host)
     sub_depth = len([p for p in subdomain.split(".") if p]) if subdomain else 0
+    tld = suffix.split(".")[-1] if suffix else (host.rsplit(".", 1)[-1] if "." in host else "")
 
     official, _ = is_official_domain(host)
     brand_spoof = 1.0 if check_brand_in_subdomain_or_host(host, u) else 0.0
@@ -97,10 +96,10 @@ def extract_url_features(url: str) -> List[float]:
         float(host.count(".")),
         float(sub_depth),
         float(host.count("-")),
-        float("@" in u),
-        float(bool(IP_RE.match(host))),
+        float(parsed.username is not None or parsed.password is not None or "@" in parsed.netloc),
+        float(is_raw_ip_host(host)),
         float(parsed.scheme.lower() == "https"),
-        float(suffix in risky_tlds),
+        float(tld in risky_tlds),
         float(host in shorteners or reg_domain in shorteners),
         float(kw_count),
         float(digits / max(len(u), 1)),

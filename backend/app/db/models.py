@@ -32,7 +32,7 @@ class ScanFeedback(Base):
     __tablename__ = "scan_feedback"
 
     id = Column(Integer, primary_key=True, index=True, autoincrement=True)
-    request_id = Column(String(64), index=True, nullable=False)
+    request_id = Column(String(64), unique=True, index=True, nullable=False)
     true_label = Column(String(20), nullable=False)  # safe | suspicious | phishing
     notes = Column(String(500), nullable=True)
     created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc), nullable=False, index=True)

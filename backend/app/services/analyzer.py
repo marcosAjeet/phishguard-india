@@ -2,6 +2,7 @@
 Hybrid Analysis Orchestrator (Student 6 — Sagar)
 Combines URL heuristics, Message NLP, Quishing QR extraction, and 0-100 risk thresholds.
 """
+import re
 import time
 from typing import Dict, List, Optional
 from app.core.config import settings
@@ -17,13 +18,16 @@ from app.schemas.analysis import (
     XAIAttributionItem,
 )
 from app.services.image_analyzer import (
-    decode_qr_from_bytes,
-    extract_ocr_text_from_bytes,
+    decode_qr_from_image,
+    extract_ocr_text_from_image,
     parse_upi_intent_uri,
+    validate_and_decode_image,
 )
 from app.services.masking import hash_input
 from app.services.message_analyzer import analyze_message_heuristics
 from app.services.url_analyzer import analyze_url_heuristics
+
+_SCHEMELESS_DOMAIN_RE = re.compile(r"^(?:[a-z0-9-]+\.)+[a-z]{2,}(?:/\S*)?$", re.IGNORECASE)
 
 
 def score_to_verdict(score: int) -> Verdict:
@@ -59,9 +63,9 @@ def build_advice(verdict: Verdict, official_verified: bool = False) -> List[Advi
     ]
 
 
-def analyze_url(url: str, check_threat_intel: bool = True) -> AnalysisResult:
+def analyze_url(url: str, check_threat_intel: bool = True, resolve_redirects: bool = True) -> AnalysisResult:
     start = time.perf_counter()
-    res = analyze_url_heuristics(url, check_intel=check_threat_intel)
+    res = analyze_url_heuristics(url, check_intel=check_threat_intel, resolve_redirects=resolve_redirects)
     score = res["score"]
     verdict = score_to_verdict(score)
     elapsed_ms = max(1, int((time.perf_counter() - start) * 1000))
@@ -102,10 +106,12 @@ def analyze_message(text: str, extract_urls: bool = True) -> AnalysisResult:
     verified_brand = None
     favicon_mismatch = False
 
-    # Inspect embedded URLs if requested
+    # Inspect embedded URLs if requested (cap redirect resolution to first URL)
     if extract_urls and entities.urls:
-        for embedded_url in entities.urls[:3]:
-            url_res = analyze_url_heuristics(embedded_url, check_intel=True)
+        for idx, embedded_url in enumerate(entities.urls[:3]):
+            url_res = analyze_url_heuristics(
+                embedded_url, check_intel=True, resolve_redirects=(idx == 0)
+            )
             if url_res["score"] > score:
                 score = max(score, url_res["score"])
             rules.extend(url_res["rules"])
@@ -146,11 +152,13 @@ def analyze_message(text: str, extract_urls: bool = True) -> AnalysisResult:
 def analyze_image(image_bytes: bytes, filename: str = "upload.png") -> Dict:
     """
     Multimodal image inspection:
-    1. OpenCV QR extraction -> HTTP URL check OR UPI Intent URI scam inspection -> Message NLP
-    2. RapidOCR text extraction fallback for SMS/WhatsApp screenshots without QR codes
+    1. Validate magic bytes, pixel dimensions, container integrity & single EXIF-transposed decode
+    2. OpenCV QR extraction -> HTTP/domain URL check OR UPI Intent URI scam inspection -> Message NLP
+    3. RapidOCR text extraction fallback for SMS/WhatsApp screenshots without QR codes
     """
     start = time.perf_counter()
-    payload = decode_qr_from_bytes(image_bytes)
+    img_bgr = validate_and_decode_image(image_bytes)
+    payload = decode_qr_from_image(img_bgr)
     if payload:
         upi_info = parse_upi_intent_uri(payload)
         if upi_info:
@@ -200,10 +208,11 @@ def analyze_image(image_bytes: bytes, filename: str = "upload.png") -> Dict:
                 "result": res,
             }
 
-        if payload.lower().startswith(("http://", "https://", "www.")):
-            res = analyze_url(payload, check_threat_intel=True)
+        stripped_payload = payload.strip()
+        if stripped_payload.lower().startswith(("http://", "https://", "www.")) or _SCHEMELESS_DOMAIN_RE.match(stripped_payload):
+            res = analyze_url(stripped_payload, check_threat_intel=True)
         else:
-            res = analyze_message(payload, extract_urls=True)
+            res = analyze_message(stripped_payload, extract_urls=True)
         res.analysis_type = "image"
         res.quishing_detected = True
         res.processing_time_ms = max(1, int((time.perf_counter() - start) * 1000))
@@ -217,7 +226,7 @@ def analyze_image(image_bytes: bytes, filename: str = "upload.png") -> Dict:
         }
 
     # Fallback: OCR text inspection on screenshots without QR codes
-    ocr_text = extract_ocr_text_from_bytes(image_bytes)
+    ocr_text = extract_ocr_text_from_image(img_bgr)
     if ocr_text:
         res = analyze_message(ocr_text, extract_urls=True)
         res.analysis_type = "image"

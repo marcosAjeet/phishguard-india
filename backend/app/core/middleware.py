@@ -3,9 +3,9 @@ Observability, Security Headers & Sliding-Window Rate Limiting Middleware
 """
 import time
 import uuid
-from collections import defaultdict, deque
+from collections import OrderedDict, deque
 from threading import Lock
-from typing import Deque, Dict
+from typing import Deque
 
 import structlog
 from fastapi import Request
@@ -18,25 +18,53 @@ logger = structlog.get_logger("phishguard.http")
 
 
 class InMemoryRateLimiter:
-    """Thread-safe sliding-window rate limiter keyed by client IP."""
+    """Thread-safe bounded sliding-window rate limiter keyed by client IP."""
 
-    def __init__(self, max_requests: int, window_seconds: int) -> None:
+    def __init__(self, max_requests: int, window_seconds: int, max_buckets: int = 10_000) -> None:
         self.max_requests = max_requests
         self.window_seconds = window_seconds
-        self._buckets: Dict[str, Deque[float]] = defaultdict(deque)
+        self.max_buckets = max(1, max_buckets)
+        self._buckets: OrderedDict[str, Deque[float]] = OrderedDict()
         self._lock = Lock()
+        self._last_prune = time.monotonic()
 
-    def allow(self, key: str) -> tuple[bool, int]:
+    def _prune_expired(self, cutoff: float) -> None:
+        expired_keys = [
+            k for k, dq in self._buckets.items()
+            if not dq or dq[-1] <= cutoff
+        ]
+        for k in expired_keys:
+            del self._buckets[k]
+
+    def allow(self, key: str, cost: int = 1) -> tuple[bool, int]:
         now = time.monotonic()
         cutoff = now - self.window_seconds
+        cost = max(1, cost)
         with self._lock:
-            q = self._buckets[key]
+            if (now - self._last_prune) >= self.window_seconds or len(self._buckets) >= self.max_buckets:
+                self._prune_expired(cutoff)
+                self._last_prune = now
+
+            q = self._buckets.get(key)
+            if q is None:
+                q = deque()
+                self._buckets[key] = q
+            else:
+                self._buckets.move_to_end(key)
+
+            while len(self._buckets) > self.max_buckets:
+                self._buckets.popitem(last=False)
+
             while q and q[0] <= cutoff:
                 q.popleft()
-            if len(q) >= self.max_requests:
-                retry_after = max(1, int(self.window_seconds - (now - q[0])))
+
+            if len(q) + cost > self.max_requests:
+                oldest = q[0] if q else now
+                retry_after = max(1, int(self.window_seconds - (now - oldest)))
                 return False, retry_after
-            q.append(now)
+
+            for _ in range(min(cost, self.max_requests)):
+                q.append(now)
             return True, 0
 
     def reset(self) -> None:

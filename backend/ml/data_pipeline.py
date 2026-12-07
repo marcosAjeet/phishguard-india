@@ -100,7 +100,7 @@ def _build_messages_layers(
         "scam_subtype", "language", "data_quality_score", "_source_file", "_ingested_at",
     ]
     with (silver_dir / "indian_sms_silver.csv").open("w", encoding="utf-8", newline="") as f:
-        writer = csv.DictWriter(f, fieldnames=silver_fields)
+        writer = csv.DictWriter(f, fieldnames=silver_fields, lineterminator="\n")
         writer.writeheader()
         writer.writerows(silver_rows)
 
@@ -110,7 +110,7 @@ def _build_messages_layers(
     )
     gold_fields = ["text_hash", "text", "label", "binary_target", "scam_subtype", "language", "data_quality_score"]
     with (gold_dir / "training_messages.csv").open("w", encoding="utf-8", newline="") as f:
-        writer = csv.DictWriter(f, fieldnames=gold_fields, extrasaction="ignore")
+        writer = csv.DictWriter(f, fieldnames=gold_fields, extrasaction="ignore", lineterminator="\n")
         writer.writeheader()
         writer.writerows(gold_rows)
 
@@ -192,14 +192,14 @@ def _build_url_layers(
 
     silver_fields = ["url_hash", "url", "label", "binary_target", "source", "brand", "_source_file", "_ingested_at"]
     with (silver_dir / "urls_silver.csv").open("w", encoding="utf-8", newline="") as f:
-        writer = csv.DictWriter(f, fieldnames=silver_fields)
+        writer = csv.DictWriter(f, fieldnames=silver_fields, lineterminator="\n")
         writer.writeheader()
         writer.writerows(url_silver)
 
     url_gold = sorted(url_silver, key=lambda x: (x["binary_target"], x["url_hash"]))
     gold_fields = ["url_hash", "url", "label", "binary_target", "source", "brand"]
     with (gold_dir / "training_urls.csv").open("w", encoding="utf-8", newline="") as f:
-        writer = csv.DictWriter(f, fieldnames=gold_fields, extrasaction="ignore")
+        writer = csv.DictWriter(f, fieldnames=gold_fields, extrasaction="ignore", lineterminator="\n")
         writer.writeheader()
         writer.writerows(url_gold)
 
