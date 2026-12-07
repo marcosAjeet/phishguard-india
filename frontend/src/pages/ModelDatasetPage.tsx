@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
-import { Brain, Database, FlaskConical, Target, CheckCircle2, AlertCircle } from 'lucide-react';
-import { api } from '../services/api';
+import { Brain, Database, FlaskConical, Target, CheckCircle2, AlertCircle, RefreshCw } from 'lucide-react';
+import { api, getApiErrorMessage } from '../services/api';
 
 interface EvalMetrics {
   samples: number;
@@ -34,7 +34,7 @@ const externalDatasets = [
 const pct = (v?: number) => (typeof v === 'number' ? `${(v * 100).toFixed(1)}%` : '—');
 
 export function ModelDatasetPage() {
-  const { data: evalReport, isLoading } = useQuery<EvaluationReport>({
+  const { data: evalReport, isLoading, isError, error, refetch, isFetching } = useQuery<EvaluationReport>({
     queryKey: ['model-evaluation'],
     queryFn: () => api.getEvaluation(),
     staleTime: 5 * 60 * 1000,
@@ -43,6 +43,8 @@ export function ModelDatasetPage() {
   const urlM = evalReport?.url_model;
   const msgM = evalReport?.message_model;
   const gatePassed = evalReport?.promotion_gate?.passed ?? false;
+  const cvFolds = evalReport?.cv_folds ?? 5;
+  const subtypes = evalReport?.subtype_breakdown || [];
 
   return (
     <div className="space-y-6 animate-in">
@@ -50,34 +52,57 @@ export function ModelDatasetPage() {
         <div>
           <h1 className="text-2xl sm:text-3xl font-medium tracking-tight">Models & datasets</h1>
           <p className="text-sm text-ink-lightSecondary dark:text-ink-secondary mt-1">
-            Live {evalReport?.cv_folds ?? 5}-fold stratified cross-validation holdout metrics on Medallion Gold datasets
+            Live {cvFolds}-fold stratified cross-validation holdout metrics on Medallion Gold datasets
           </p>
         </div>
         {evalReport && (
           <span
-            className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-xs border text-xs font-mono ${
+            className={`inline-flex w-fit max-w-full flex-wrap items-center gap-1.5 px-3 py-1 rounded-xs border text-xs font-mono ${
               gatePassed
                 ? 'border-risk-safe/30 text-risk-safe dark:text-risk-safeDark bg-risk-safe/10'
                 : 'border-risk-suspicious/30 text-risk-suspicious dark:text-risk-suspiciousDark bg-risk-suspicious/10'
             }`}
           >
-            {gatePassed ? <CheckCircle2 className="w-3.5 h-3.5" /> : <AlertCircle className="w-3.5 h-3.5" />}
+            {gatePassed ? <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" /> : <AlertCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />}
             Promotion gate: {gatePassed ? 'PASSED' : 'NEEDS WORK'} (PR-AUC &ge; {evalReport.promotion_gate.min_pr_auc})
           </span>
         )}
       </div>
 
+      {isError && (
+        <div className="card p-4 border-risk-phishing/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3" role="alert">
+          <div className="flex items-start gap-2.5 min-w-0">
+            <AlertCircle className="w-4 h-4 text-risk-phishing dark:text-risk-phishingDark mt-0.5 shrink-0" strokeWidth={1.5} aria-hidden="true" />
+            <div className="min-w-0">
+              <p className="text-sm font-medium">Failed to load model evaluation metrics</p>
+              <p className="text-xs font-mono text-ink-lightSecondary dark:text-ink-secondary truncate">
+                {getApiErrorMessage(error, 'Unable to reach evaluation endpoint')}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => refetch()}
+            disabled={isFetching}
+            className="btn-outline h-8 px-3 text-xs shrink-0 self-start sm:self-auto"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${isFetching ? 'animate-spin' : ''}`} strokeWidth={1.5} aria-hidden="true" />
+            <span>Retry</span>
+          </button>
+        </div>
+      )}
+
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <div className="card">
+        <div className="card min-w-0">
           <div className="card-header">
-            <div className="flex items-center gap-2.5">
-              <FlaskConical className="w-4 h-4 text-ink-lightMuted" strokeWidth={1.5} />
-              <div>
-                <h3 className="text-sm font-medium">URL classifier (Calibrated Random Forest)</h3>
-                <p className="text-xs font-mono text-ink-lightMuted">18 PSL, entropy, IDN Punycode & typosquat features</p>
+            <div className="flex items-center gap-2.5 min-w-0">
+              <FlaskConical className="w-4 h-4 text-ink-lightMuted shrink-0" strokeWidth={1.5} aria-hidden="true" />
+              <div className="min-w-0">
+                <h3 className="text-sm font-medium truncate">URL classifier (Calibrated Random Forest)</h3>
+                <p className="text-xs font-mono text-ink-lightMuted truncate">18 PSL, entropy, IDN Punycode & typosquat features</p>
               </div>
             </div>
-            <span className="text-xs font-mono tabular-nums text-risk-safe">
+            <span className="text-xs font-mono tabular-nums text-risk-safe shrink-0 whitespace-nowrap">
               {isLoading ? 'Loading...' : `${pct(urlM?.pr_auc)} PR-AUC`}
             </span>
           </div>
@@ -89,16 +114,16 @@ export function ModelDatasetPage() {
           </div>
         </div>
 
-        <div className="card">
+        <div className="card min-w-0">
           <div className="card-header">
-            <div className="flex items-center gap-2.5">
-              <Brain className="w-4 h-4 text-ink-lightMuted" strokeWidth={1.5} />
-              <div>
-                <h3 className="text-sm font-medium">Scam message NLP (Word+Char TF-IDF + LogReg)</h3>
-                <p className="text-xs font-mono text-ink-lightMuted">Word 1-2 + char_wb 3-5 n-grams · {msgM?.samples ?? 120} Gold rows</p>
+            <div className="flex items-center gap-2.5 min-w-0">
+              <Brain className="w-4 h-4 text-ink-lightMuted shrink-0" strokeWidth={1.5} aria-hidden="true" />
+              <div className="min-w-0">
+                <h3 className="text-sm font-medium truncate">Scam message NLP (Word+Char TF-IDF + LogReg)</h3>
+                <p className="text-xs font-mono text-ink-lightMuted truncate">Word 1-2 + char_wb 3-5 n-grams · {msgM?.samples ?? 120} Gold rows</p>
               </div>
             </div>
-            <span className="text-xs font-mono tabular-nums text-ink-lightSecondary">
+            <span className="text-xs font-mono tabular-nums text-ink-lightSecondary shrink-0 whitespace-nowrap">
               {isLoading ? 'Loading...' : `${pct(msgM?.pr_auc)} PR-AUC`}
             </span>
           </div>
@@ -113,11 +138,11 @@ export function ModelDatasetPage() {
 
       <div className="card overflow-hidden">
         <div className="card-header">
-          <div className="flex items-center gap-2">
-            <Target className="w-4 h-4 text-ink-lightMuted" strokeWidth={1.5} />
-            <h3 className="text-sm font-medium">Measured holdout performance by scam category</h3>
+          <div className="flex items-center gap-2 min-w-0">
+            <Target className="w-4 h-4 text-ink-lightMuted shrink-0" strokeWidth={1.5} aria-hidden="true" />
+            <h3 className="text-sm font-medium truncate">Measured holdout performance by scam category</h3>
           </div>
-          <span className="text-xs font-mono text-ink-lightMuted">Stratified 5-fold CV</span>
+          <span className="text-xs font-mono text-ink-lightMuted shrink-0 whitespace-nowrap">Stratified {cvFolds}-fold CV</span>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
@@ -130,16 +155,30 @@ export function ModelDatasetPage() {
               </tr>
             </thead>
             <tbody className="divide-y">
-              {(evalReport?.subtype_breakdown || []).map((row) => (
-                <tr key={row.scam_subtype}>
-                  <td className="py-3 px-5 font-medium capitalize">{row.scam_subtype.replace(/_/g, ' ')}</td>
-                  <td className="py-3 px-5 font-mono text-right text-ink-lightMuted">{row.scam_subtype === 'benign' ? 'Specificity' : 'Recall'}</td>
-                  <td className="py-3 px-5 font-mono tabular-nums text-right text-accent dark:text-accent-dark">
-                    {pct(row.recall ?? row.accuracy)}
+              {isLoading ? (
+                <tr>
+                  <td colSpan={4} className="py-8 text-center text-ink-lightMuted font-mono">
+                    Loading subtype metrics...
                   </td>
-                  <td className="py-3 px-5 text-right font-mono tabular-nums text-ink-lightMuted">{row.support}</td>
                 </tr>
-              ))}
+              ) : subtypes.length === 0 ? (
+                <tr>
+                  <td colSpan={4} className="py-8 text-center text-ink-lightMuted">
+                    No scam-subtype holdout metrics available
+                  </td>
+                </tr>
+              ) : (
+                subtypes.map((row) => (
+                  <tr key={row.scam_subtype}>
+                    <td className="py-3 px-5 font-medium capitalize">{row.scam_subtype.replace(/_/g, ' ')}</td>
+                    <td className="py-3 px-5 font-mono text-right text-ink-lightMuted">{row.scam_subtype === 'benign' ? 'Specificity' : 'Recall'}</td>
+                    <td className="py-3 px-5 font-mono tabular-nums text-right text-accent dark:text-accent-dark">
+                      {pct(row.recall ?? row.accuracy)}
+                    </td>
+                    <td className="py-3 px-5 text-right font-mono tabular-nums text-ink-lightMuted">{row.support}</td>
+                  </tr>
+                ))
+              )}
             </tbody>
           </table>
         </div>
@@ -148,7 +187,7 @@ export function ModelDatasetPage() {
       <div className="card overflow-hidden">
         <div className="card-header">
           <div className="flex items-center gap-2">
-            <Database className="w-4 h-4 text-ink-lightMuted" strokeWidth={1.5} />
+            <Database className="w-4 h-4 text-ink-lightMuted" strokeWidth={1.5} aria-hidden="true" />
             <h3 className="text-sm font-medium">Threat feeds and training corpora</h3>
           </div>
         </div>

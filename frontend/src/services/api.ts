@@ -5,6 +5,44 @@ const client = axios.create({
   timeout: 15000,
 });
 
+interface ApiErrorPayload {
+  detail?: string | Array<{ msg?: string }>;
+  error?: { message?: string };
+  message?: string;
+}
+
+export function getApiErrorMessage(error: unknown, fallback = 'Request failed'): string {
+  if (axios.isAxiosError(error)) {
+    const data = error.response?.data as ApiErrorPayload | undefined;
+    if (typeof data?.detail === 'string' && data.detail.trim()) {
+      return data.detail;
+    }
+    if (Array.isArray(data?.detail)) {
+      const joined = data.detail
+        .map((item) => item?.msg)
+        .filter((msg): msg is string => typeof msg === 'string' && msg.trim().length > 0)
+        .join('; ');
+      if (joined) return joined;
+    }
+    if (typeof data?.error?.message === 'string' && data.error.message.trim()) {
+      return data.error.message;
+    }
+    if (typeof data?.message === 'string' && data.message.trim()) {
+      return data.message;
+    }
+    if (error.code === 'ECONNABORTED') {
+      return 'Request timed out. Please try again.';
+    }
+    return error.message || fallback;
+  }
+
+  if (error instanceof Error && error.message.trim()) {
+    return error.message;
+  }
+
+  return fallback;
+}
+
 export const api = {
   analyzeUrl: async (url: string, checkThreatIntel = true, saveHistory = true) => {
     const { data } = await client.post('/analyze/url', {
@@ -28,13 +66,15 @@ export const api = {
     const form = new FormData();
     form.append('file', file);
     const { data } = await client.post('/analyze/image', form, {
-      headers: { 'Content-Type': 'multipart/form-data' },
+      timeout: 30000,
     });
     return data;
   },
 
   analyzeBatch: async (items: Array<{ url?: string; message?: string }>) => {
-    const { data } = await client.post('/analyze/batch', { items });
+    const { data } = await client.post('/analyze/batch', { items }, {
+      timeout: 120000,
+    });
     return data;
   },
 
@@ -80,7 +120,7 @@ export const api = {
   },
 
   getEvaluation: async () => {
-    const { data } = await client.get('/evaluation');
+    const { data } = await client.get('/evaluation', { timeout: 60000 });
     return data;
   },
 };

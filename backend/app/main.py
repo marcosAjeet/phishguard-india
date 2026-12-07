@@ -29,7 +29,6 @@ logger = structlog.get_logger("phishguard.main")
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    init_db()
     get_ml_models()
     yield
 
@@ -44,12 +43,14 @@ def create_app() -> FastAPI:
     )
 
     app.add_middleware(ObservabilityAndSecurityMiddleware)
+    allowed_origins = [o for o in settings.CORS_ORIGINS if o != "*"]
+    allow_creds = bool(allowed_origins) and ("*" not in settings.CORS_ORIGINS)
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=settings.CORS_ORIGINS,
-        allow_credentials=True,
-        allow_methods=["*"],
-        allow_headers=["*"],
+        allow_origins=allowed_origins or ["http://127.0.0.1:3000"],
+        allow_credentials=allow_creds,
+        allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
+        allow_headers=["Content-Type", "X-Request-ID", "Accept"],
     )
 
     @app.exception_handler(Exception)

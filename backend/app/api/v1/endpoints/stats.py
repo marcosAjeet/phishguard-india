@@ -45,10 +45,14 @@ def get_stats(days: int = Query(30, ge=1, le=365), db: Session = Depends(get_db)
     )
     verdict_counts = {v: int(c) for v, c in verdict_rows}
 
-    # 3. Scam subtype distribution via SQL GROUP BY
+    # 3. Scam subtype distribution via SQL GROUP BY (exclude safe scans)
     scam_rows = (
         db.query(ScanHistory.scam_subtype, func.count(ScanHistory.id))
-        .filter(base_filter, ScanHistory.scam_subtype.isnot(None))
+        .filter(
+            base_filter,
+            ScanHistory.verdict != "safe",
+            ScanHistory.scam_subtype.isnot(None),
+        )
         .group_by(ScanHistory.scam_subtype)
         .all()
     )
@@ -84,7 +88,12 @@ def get_stats(days: int = Query(30, ge=1, le=365), db: Session = Depends(get_db)
     brand_counts: Counter = Counter()
     brand_rows = (
         db.query(ScanHistory.brands_json)
-        .filter(base_filter, ScanHistory.brands_json.isnot(None), ScanHistory.brands_json != "[]")
+        .filter(
+            base_filter,
+            ScanHistory.verdict != "safe",
+            ScanHistory.brands_json.isnot(None),
+            ScanHistory.brands_json != "[]",
+        )
         .order_by(ScanHistory.created_at.desc())
         .limit(1000)
         .all()

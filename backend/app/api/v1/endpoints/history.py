@@ -3,10 +3,12 @@ History Endpoints (Student 3 & Student 4)
 """
 from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 from app.db.models import ScanHistory
 from app.db.session import get_db
 from app.schemas.analysis import HistoryItem, HistoryResponse, Verdict
+from app.services.masking import mask_pii
 
 router = APIRouter()
 
@@ -15,20 +17,21 @@ router = APIRouter()
 def list_history(
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
-    analysis_type: Optional[str] = None,
-    verdict: Optional[str] = None,
-    search: Optional[str] = None,
+    analysis_type: Optional[str] = Query(None, max_length=20),
+    verdict: Optional[str] = Query(None, max_length=20),
+    search: Optional[str] = Query(None, max_length=200),
     db: Session = Depends(get_db),
 ):
-    query = db.query(ScanHistory)
+    filters = []
     if analysis_type:
-        query = query.filter(ScanHistory.analysis_type == analysis_type)
+        filters.append(ScanHistory.analysis_type == analysis_type)
     if verdict:
-        query = query.filter(ScanHistory.verdict == verdict)
-    if search:
-        query = query.filter(ScanHistory.input_preview.ilike(f"%{search}%"))
+        filters.append(ScanHistory.verdict == verdict)
+    if search and search.strip():
+        escaped = search.strip().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        filters.append(ScanHistory.input_preview.ilike(f"%{escaped}%", escape="\\"))
 
-    total = query.count()
+    total = db.query(func.count(ScanHistory.id)).filter(*filters).scalar() or 0
     rows = (
         db.query(
             ScanHistory.id,
@@ -40,7 +43,7 @@ def list_history(
             ScanHistory.scam_subtype,
             ScanHistory.created_at,
         )
-        .filter(*query._where_criteria)
+        .filter(*filters)
         .order_by(ScanHistory.created_at.desc(), ScanHistory.id.desc())
         .offset((page - 1) * page_size)
         .limit(page_size)
@@ -51,7 +54,7 @@ def list_history(
             id=r.id,
             request_id=r.request_id,
             analysis_type=r.analysis_type,
-            input_preview=r.input_preview,
+            input_preview=mask_pii(r.input_preview, max_len=256),
             verdict=Verdict(r.verdict),
             risk_score=r.risk_score,
             scam_subtype=r.scam_subtype,

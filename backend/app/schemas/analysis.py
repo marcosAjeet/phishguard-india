@@ -115,8 +115,8 @@ class ImageAnalyzeResponse(BaseModel):
 
 
 class BatchItemRequest(BaseModel):
-    url: Optional[str] = None
-    message: Optional[str] = None
+    url: Optional[str] = Field(None, max_length=2048)
+    message: Optional[str] = Field(None, max_length=10000)
 
 
 class BatchAnalyzeRequest(BaseModel):

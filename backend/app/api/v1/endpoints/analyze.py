@@ -4,9 +4,12 @@ Includes upload size/type validation and single-transaction batch persistence.
 """
 import json
 import uuid
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from pathlib import Path
+from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
+from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 
+from app.core import middleware
 from app.core.config import settings
 from app.db.models import ScanHistory
 from app.db.session import get_db
@@ -20,9 +23,23 @@ from app.schemas.analysis import (
     UrlAnalyzeRequest,
 )
 from app.services.analyzer import analyze_image, analyze_message, analyze_url
+from app.services.image_analyzer import ImageValidationError
 from app.services.masking import mask_pii
 
 router = APIRouter()
+
+ALLOWED_IMAGE_CONTENT_TYPES = frozenset(
+    {
+        "image/png",
+        "image/jpeg",
+        "image/jpg",
+        "image/webp",
+        "image/gif",
+        "image/bmp",
+        "image/x-ms-bmp",
+        "application/octet-stream",
+    }
+)
 
 
 def _build_scan_record(request_id: str, analysis_type: str, raw_input: str, result) -> ScanHistory:
@@ -69,8 +86,12 @@ def analyze_message_endpoint(payload: MessageAnalyzeRequest, db: Session = Depen
 
 @router.post("/analyze/image", response_model=ImageAnalyzeResponse)
 async def analyze_image_endpoint(file: UploadFile = File(...), db: Session = Depends(get_db)):
-    if file.content_type and not file.content_type.startswith("image/"):
-        raise HTTPException(status_code=422, detail="File must be an image (PNG, JPG, WEBP)")
+    ct = (file.content_type or "").split(";")[0].strip().lower()
+    if ct == "image/svg+xml" or (ct and ct not in ALLOWED_IMAGE_CONTENT_TYPES):
+        raise HTTPException(
+            status_code=422,
+            detail="Unsupported image type. Upload a PNG, JPG, WEBP, GIF, or BMP file.",
+        )
 
     content = await file.read(settings.MAX_IMAGE_BYTES + 1)
     if not content:
@@ -78,9 +99,14 @@ async def analyze_image_endpoint(file: UploadFile = File(...), db: Session = Dep
     if len(content) > settings.MAX_IMAGE_BYTES:
         raise HTTPException(status_code=413, detail="Image exceeds 5 MB limit")
 
+    safe_name = Path(file.filename or "upload.png").name[:100]
     req_id = str(uuid.uuid4())
-    img_out = analyze_image(content, filename=file.filename or "upload.png")
-    preview = img_out["decoded_payload"] or img_out["ocr_text"] or f"[Image: {file.filename}]"
+    try:
+        img_out = analyze_image(content, filename=safe_name)
+    except ImageValidationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+
+    preview = img_out["decoded_payload"] or img_out["ocr_text"] or f"[Image: {safe_name}]"
     _save_scan(db, req_id, "image", preview, img_out["result"])
     return ImageAnalyzeResponse(
         request_id=req_id,
@@ -94,7 +120,25 @@ async def analyze_image_endpoint(file: UploadFile = File(...), db: Session = Dep
 
 
 @router.post("/analyze/batch", response_model=BatchAnalyzeResponse)
-def analyze_batch_endpoint(payload: BatchAnalyzeRequest, db: Session = Depends(get_db)):
+def analyze_batch_endpoint(payload: BatchAnalyzeRequest, request: Request, db: Session = Depends(get_db)):
+    extra_cost = (len(payload.items) - 1) // 20
+    if extra_cost > 0:
+        client_ip = request.client.host if request.client else "unknown"
+        allowed, retry_after = middleware.rate_limiter.allow(client_ip, cost=extra_cost)
+        if not allowed:
+            req_id = getattr(request.state, "request_id", "unknown")
+            return JSONResponse(
+                status_code=429,
+                content={
+                    "error": {
+                        "code": "RATE_LIMIT_EXCEEDED",
+                        "message": "Batch rate limit budget exceeded. Please retry shortly.",
+                        "request_id": req_id,
+                    }
+                },
+                headers={"Retry-After": str(retry_after), "X-Request-ID": req_id},
+            )
+
     results = []
     records = []
     successful = 0
@@ -103,7 +147,7 @@ def analyze_batch_endpoint(payload: BatchAnalyzeRequest, db: Session = Depends(g
     for idx, item in enumerate(payload.items):
         if item.url and item.url.strip():
             raw = item.url.strip()
-            res = analyze_url(raw)
+            res = analyze_url(raw, resolve_redirects=False)
             records.append(_build_scan_record(str(uuid.uuid4()), "url", raw, res))
             results.append(BatchItemResult(index=idx, input=item.url, analysis_type="url", result=res))
             successful += 1

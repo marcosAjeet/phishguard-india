@@ -4,6 +4,7 @@ Typosquat Similarity, O(1) Threat Intel Index & SSRF-Safe Redirect Resolution.
 """
 import ipaddress
 import json
+import re
 import socket
 from functools import lru_cache
 from typing import Dict, Optional, Set, Tuple
@@ -63,7 +64,18 @@ def load_trusted_registry() -> Dict:
         for brand, doms in data.get("official_brands", {}).items()
         for dom in doms
     }
+    data["_exact_official_map"] = {
+        k.lower().strip(): v for k, v in data.get("exact_official_domains", {}).items()
+    }
+    data["_ugc_hosts"] = tuple(h.lower().strip() for h in data.get("ugc_shared_hosts", []))
     return data
+
+
+def is_ugc_shared_host(host: str) -> bool:
+    if not host:
+        return False
+    ugc_hosts = load_trusted_registry().get("_ugc_hosts", ())
+    return any(host == u or host.endswith("." + u) for u in ugc_hosts)
 
 
 def extract_host(url: str) -> str:
@@ -84,9 +96,13 @@ def extract_domain_parts(host: str) -> Tuple[str, str, str, str]:
 
 
 def is_official_domain(host: str) -> Tuple[bool, Optional[str]]:
-    if not host:
+    if not host or is_ugc_shared_host(host):
         return False, None
     registry = load_trusted_registry()
+
+    exact_map: Dict[str, str] = registry.get("_exact_official_map", {})
+    if host in exact_map:
+        return True, exact_map[host]
 
     official_map: Dict[str, str] = registry.get("_official_host_map", {})
     if host in official_map:
@@ -105,19 +121,94 @@ def is_official_domain(host: str) -> Tuple[bool, Optional[str]]:
     return False, None
 
 
+def _match_brand_keyword(haystack: str, keywords) -> Optional[str]:
+    for kw in keywords:
+        if len(kw) <= 3:
+            if re.search(rf"(?<![a-z0-9]){re.escape(kw)}(?![a-z0-9])", haystack):
+                return kw
+        elif kw in haystack:
+            return kw
+    return None
+
+
 def check_brand_in_subdomain_or_host(host: str, full_url: str) -> Optional[str]:
+    registry = load_trusted_registry()
+    keywords = registry.get("brand_keywords", [])
+    parsed = urlparse(full_url if "://" in full_url else "http://" + full_url)
+
+    userinfo = " ".join(p for p in (parsed.username, parsed.password) if p).lower()
+    if userinfo:
+        matched_ui = _match_brand_keyword(userinfo, keywords)
+        if matched_ui:
+            return matched_ui
+
     official, _ = is_official_domain(host)
     if official:
         return None
 
-    registry = load_trusted_registry()
-    parsed = urlparse(full_url if "://" in full_url else "http://" + full_url)
     subdomain, stem, _, _ = extract_domain_parts(host)
-    haystack = f"{subdomain} {stem} {parsed.path}".lower()
-    for kw in registry.get("brand_keywords", []):
-        if kw in haystack:
-            return kw
+    host_haystack = f"{subdomain} {stem}".lower()
+    matched_host = _match_brand_keyword(host_haystack, keywords)
+    if matched_host:
+        return matched_host
+
+    if is_ugc_shared_host(host) or is_raw_ip_host(host):
+        path_tokens = re.findall(r"[a-z0-9]+", parsed.path.lower())
+        path_token_set = set(path_tokens)
+        for kw in keywords:
+            if kw == "upi":
+                continue
+            if kw in path_token_set:
+                return kw
+            if len(kw) >= 5 and any(kw in tok for tok in path_tokens):
+                return kw
+            if len(kw) in (3, 4) and any(
+                tok.startswith(kw)
+                and any(
+                    s in tok[len(kw) :]
+                    for s in (
+                        "kyc", "bank", "bnk", "yono", "card", "online", "login",
+                        "verify", "update", "pay", "reward", "alert", "portal",
+                        "bill", "care", "support", "app", "account", "net",
+                        "sbi", "hdfc", "icici", "axis", "kotak", "pnb", "upi",
+                        "help", "desk", "info", "auth", "claim", "bonus", "refund",
+                    )
+                )
+                for tok in path_tokens
+            ):
+                return kw
     return None
+
+
+_SINGLE_INT_RE = re.compile(r"^\d+$")
+_SINGLE_HEX_RE = re.compile(r"^0x[0-9a-f]+$", re.IGNORECASE)
+_MULTIPART_IP_RE = re.compile(
+    r"^(?:0x[0-9a-f]+|0[0-7]*|\d+)(?:\.(?:0x[0-9a-f]+|0[0-7]*|\d+)){1,3}$",
+    re.IGNORECASE,
+)
+
+
+def is_raw_ip_host(host: str) -> bool:
+    """Detect dotted-quad IPv4, IPv6, integer, hex, or octal raw IP URL hosts."""
+    clean = (host or "").strip().strip("[]").split("%")[0].lower()
+    if not clean:
+        return False
+    try:
+        ipaddress.ip_address(clean)
+        return True
+    except ValueError:
+        pass
+    if _SINGLE_INT_RE.fullmatch(clean):
+        return 0 <= int(clean) <= 0xFFFFFFFF
+    if _SINGLE_HEX_RE.fullmatch(clean):
+        return 0 <= int(clean, 16) <= 0xFFFFFFFF
+    if _MULTIPART_IP_RE.fullmatch(clean):
+        try:
+            socket.inet_aton(clean)
+            return True
+        except OSError:
+            return False
+    return False
 
 
 def detect_idn_homograph(host: str) -> Tuple[bool, Optional[str]]:
@@ -208,12 +299,13 @@ def _is_public_routable_host(host: str) -> bool:
     return True
 
 
-def resolve_safe_redirect(url: str, max_hops: int = 3, timeout: float = 1.5) -> Optional[str]:
+def resolve_safe_redirect(url: str, max_hops: int = 3, timeout: float = 1.0) -> Optional[str]:
     """
     Resolve HTTP redirect location for URL shorteners with strict SSRF CIDR protections.
-    Returns final expanded URL if different from input, otherwise None.
+    Returns final expanded URL if at least one redirect was followed, otherwise None.
     """
     current = url if "://" in url else f"https://{url}"
+    redirected = False
     try:
         with httpx.Client(follow_redirects=False, timeout=timeout) as client:
             for _ in range(max_hops):
@@ -227,12 +319,20 @@ def resolve_safe_redirect(url: str, max_hops: int = 3, timeout: float = 1.5) -> 
                     loc = resp.headers.get("location")
                     if not loc:
                         break
+                    redirected = True
                     current = urljoin(current, loc)
                 else:
                     break
     except Exception:
         return None
-    return current if current != url else None
+    if not redirected:
+        return None
+    final_parsed = urlparse(current)
+    if final_parsed.scheme not in ("http", "https") or not final_parsed.hostname:
+        return None
+    if not _is_public_routable_host(final_parsed.hostname):
+        return None
+    return current
 
 
 def check_threat_intel(url: str, host: str) -> Optional[Dict]:

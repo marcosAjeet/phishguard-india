@@ -1,4 +1,5 @@
 import { useState, useCallback, useRef, useEffect } from 'react';
+import axios from 'axios';
 import { useMutation } from '@tanstack/react-query';
 import {
   Shield, Copy, AlertTriangle, QrCode, Upload, CheckCircle2, ExternalLink,
@@ -6,7 +7,8 @@ import {
   Check, ArrowRight, Database, Hash, X, FileSearch,
 } from 'lucide-react';
 import { toast } from 'react-hot-toast';
-import { api } from '../services/api';
+import { api, getApiErrorMessage } from '../services/api';
+import { classifyOmnibarInput } from '../utils/inputClassifier';
 import { RiskGauge } from '../components/ui/RiskGauge';
 import { SeverityBadge } from '../components/ui/Badge';
 import { FeatureContributionChart } from '../components/charts/FeatureContributionChart';
@@ -73,6 +75,8 @@ const SCAM_SUBTYPE_LABELS: Record<string, string> = {
   otp_theft: 'Credential & OTP Harvesting',
   fake_support: 'Fake Customer Care Helpline',
   parcel_echallan: 'Parcel / E-Challan / Tax Notice',
+  digital_arrest: 'Digital Arrest / Cyber Police Extortion',
+  policy_scam: 'Insurance / LIC Policy Lapse Scam',
 };
 
 const PRESETS = [
@@ -122,6 +126,7 @@ export function AnalyzePage() {
     upiDetails?: { payee_vpa?: string; payee_name?: string; amount?: string; note?: string } | null;
   } | null>(null);
   const [feedbackSent, setFeedbackSent] = useState<string | null>(null);
+  const [submittedText, setSubmittedText] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [copied, setCopied] = useState(false);
   const [isDragOver, setIsDragOver] = useState(false);
@@ -131,16 +136,11 @@ export function AnalyzePage() {
   const omnibarRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
-    if (selectedImage) { setDetectedType('image'); return; }
-    const trimmed = omnibarText.trim();
-    if (!trimmed) { setDetectedType('url'); return; }
-    if (/^https?:\/\//i.test(trimmed)) { setDetectedType('url'); return; }
-    const words = trimmed.split(/\s+/);
-    if (words.length > 5 || trimmed.includes('\n')) { setDetectedType('message'); return; }
-    const scamTriggers = /\b(dear|customer|urgent|blocked|account|pan|kyc|electricity|power|cashback|congratulations|reward|winner|otp|pin|rs\.?|\$)\b/i;
-    if (scamTriggers.test(trimmed)) { setDetectedType('message'); return; }
-    if (/^[a-zA-Z0-9-]+\.[a-zA-Z]{2,}(\/.*)?$/i.test(trimmed)) { setDetectedType('url'); return; }
-    setDetectedType(words.length > 3 ? 'message' : 'url');
+    if (selectedImage) {
+      setDetectedType('image');
+      return;
+    }
+    setDetectedType(classifyOmnibarInput(omnibarText));
   }, [omnibarText, selectedImage]);
 
   const effectiveType = selectedMode === 'auto' ? detectedType : selectedMode;
@@ -152,22 +152,24 @@ export function AnalyzePage() {
       setRequestId(data.request_id || null);
       setImageMeta(null);
       setFeedbackSent(null);
+      setSubmittedText('');
       toast.success(`Analysis complete: ${VERDICT_LABELS[data.result.verdict as keyof typeof VERDICT_LABELS] || data.result.verdict}`);
     },
-    onError: (error: Error) => toast.error(error.message || 'Failed to analyze URL'),
+    onError: (error: unknown) => toast.error(getApiErrorMessage(error, 'Failed to analyze URL')),
     onSettled: () => setIsLoading(false),
   });
 
   const analyzeMessageMutation = useMutation({
     mutationFn: ({ text, extractUrls }: { text: string; extractUrls: boolean }) => api.analyzeMessage(text, extractUrls),
-    onSuccess: (data) => {
+    onSuccess: (data, variables) => {
       setResult(data.result);
       setRequestId(data.request_id || null);
       setImageMeta(null);
       setFeedbackSent(null);
+      setSubmittedText(variables.text);
       toast.success(`Analysis complete: ${VERDICT_LABELS[data.result.verdict as keyof typeof VERDICT_LABELS] || data.result.verdict}`);
     },
-    onError: (error: Error) => toast.error(error.message || 'Failed to analyze message'),
+    onError: (error: unknown) => toast.error(getApiErrorMessage(error, 'Failed to analyze message')),
     onSettled: () => setIsLoading(false),
   });
 
@@ -184,23 +186,30 @@ export function AnalyzePage() {
         upiDetails: data.upi_details,
       });
       setFeedbackSent(null);
+      setSubmittedText('');
       const v = VERDICT_LABELS[data.result.verdict as keyof typeof VERDICT_LABELS] || data.result.verdict;
       if (data.qr_detected) toast.success(`QR code decoded: ${v}`);
       else if (data.ocr_detected) toast.success(`Screenshot OCR scanned: ${v}`);
       else toast.success(`Image analysis complete: ${v}`);
     },
-    onError: (error: Error) => toast.error(error.message || 'Failed to analyze image'),
+    onError: (error: unknown) => toast.error(getApiErrorMessage(error, 'Failed to analyze image')),
     onSettled: () => setIsLoading(false),
   });
 
   const feedbackMutation = useMutation({
     mutationFn: ({ reqId, label }: { reqId: string; label: 'safe' | 'suspicious' | 'phishing' }) =>
       api.submitFeedback(reqId, label),
-    onSuccess: (data) => {
-      setFeedbackSent(data.true_label);
-      toast.success(`Feedback logged (${data.true_label}) for active-learning pipeline`);
+    onSuccess: (data, variables) => {
+      const recordedLabel = data?.true_label || variables.label;
+      setFeedbackSent(recordedLabel);
+      toast.success(`Feedback logged (${recordedLabel}) for active-learning pipeline`);
     },
-    onError: (error: Error) => toast.error(error.message || 'Failed to submit feedback'),
+    onError: (error: unknown) => {
+      if (axios.isAxiosError(error) && error.response?.status === 409) {
+        setFeedbackSent('already recorded');
+      }
+      toast.error(getApiErrorMessage(error, 'Failed to submit feedback'));
+    },
   });
 
   const handleExecute = useCallback(() => {
@@ -220,24 +229,56 @@ export function AnalyzePage() {
   }, [effectiveType, selectedImage, omnibarText, extractUrls, analyzeImageMutation, analyzeMessageMutation, analyzeUrlMutation]);
 
   const handleImageSelect = (file: File) => {
-    if (!file.type.startsWith('image/')) { toast.error('Upload an image file (PNG, JPG, WEBP)'); return; }
+    const isValidImageMime = file.type
+      ? file.type.startsWith('image/') && file.type !== 'image/svg+xml'
+      : /\.(png|jpe?g|webp|gif|bmp)$/i.test(file.name);
+    if (!isValidImageMime || file.name.toLowerCase().endsWith('.svg')) {
+      if (fileInputRef.current) fileInputRef.current.value = '';
+      toast.error('Upload a raster image (PNG, JPG, WEBP, GIF, BMP)');
+      return;
+    }
+    if (file.size === 0) {
+      if (fileInputRef.current) fileInputRef.current.value = '';
+      toast.error('Image file is empty');
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      if (fileInputRef.current) fileInputRef.current.value = '';
+      toast.error('Image exceeds 5 MB limit');
+      return;
+    }
+
     setSelectedImage(file);
+    setImagePreview(null);
+    setSelectedMode('image');
     const reader = new FileReader();
-    reader.onload = (e) => setImagePreview(e.target?.result as string);
+    reader.onerror = () => {
+      setImagePreview(null);
+      toast.error('Failed to preview image');
+    };
+    reader.onload = (e) => setImagePreview((e.target?.result as string) || null);
     reader.readAsDataURL(file);
     toast.success(`Attached ${file.name}`);
   };
 
-  const handleClearImage = () => {
+  const handleClearImage = useCallback(() => {
     setSelectedImage(null);
     setImagePreview(null);
     if (fileInputRef.current) fileInputRef.current.value = '';
-  };
+    setSelectedMode((prev) => (prev === 'image' ? 'auto' : prev));
+  }, []);
 
   const handleClearAll = useCallback(() => {
     setOmnibarText('');
-    handleClearImage();
+    setSelectedImage(null);
+    setImagePreview(null);
+    if (fileInputRef.current) fileInputRef.current.value = '';
     setResult(null);
+    setRequestId(null);
+    setImageMeta(null);
+    setFeedbackSent(null);
+    setSubmittedText('');
+    setCopied(false);
     setSelectedMode('auto');
   }, []);
 
@@ -246,22 +287,41 @@ export function AnalyzePage() {
     setOmnibarText(preset.value);
     setSelectedMode(preset.type);
     setResult(null);
+    setRequestId(null);
+    setImageMeta(null);
+    setFeedbackSent(null);
+    setSubmittedText('');
+    setCopied(false);
     toast.success(`Loaded ${preset.label}`);
     omnibarRef.current?.focus();
   };
 
-  const copyResult = useCallback(() => {
+  const copyResult = useCallback(async () => {
     if (!result) return;
     const text = `PhishGuard Assessment Report\nVerdict: ${VERDICT_LABELS[result.verdict]}\nRisk Score: ${result.risk_score}/100\nConfidence: ${Math.round(result.confidence * 100)}%\nSurface: ${result.analysis_type}\nLatency: ${result.processing_time_ms}ms\nRules Fired: ${result.fired_rules.length}\nSHA-256: ${result.input_hash}`;
-    navigator.clipboard.writeText(text);
-    setCopied(true);
-    toast.success('Report copied');
-    setTimeout(() => setCopied(false), 2000);
+    try {
+      if (!navigator.clipboard?.writeText) {
+        throw new Error('Clipboard unavailable');
+      }
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      toast.success('Report copied');
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      toast.error('Unable to copy to clipboard');
+    }
   }, [result]);
 
-  const copyText = (txt: string, label: string) => {
-    navigator.clipboard.writeText(txt);
-    toast.success(`${label} copied`);
+  const copyText = async (txt: string, label: string) => {
+    try {
+      if (!navigator.clipboard?.writeText) {
+        throw new Error('Clipboard unavailable');
+      }
+      await navigator.clipboard.writeText(txt);
+      toast.success(`${label} copied`);
+    } catch {
+      toast.error('Unable to copy to clipboard');
+    }
   };
 
   const threatAttributions = result?.xai_attribution?.filter((x) => x.category === 'threat') || [];
@@ -314,24 +374,38 @@ export function AnalyzePage() {
           </div>
 
           <div className="p-5 space-y-4">
-            {selectedImage && imagePreview && (
+            {selectedImage && (
               <div className="p-3 rounded-md bg-ink-lightRaised dark:bg-ink-raised border flex items-center justify-between gap-4">
-                <div className="flex items-center gap-3">
-                  <img src={imagePreview} alt="Uploaded QR target" className="w-12 h-12 object-contain rounded-xs bg-ink-lightCard dark:bg-ink-deepest border p-1" />
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <span className="font-medium text-sm text-ink-lightText dark:text-ink-text">{selectedImage.name}</span>
-                      <span className="text-xs font-mono text-risk-safe dark:text-risk-safeDark">Ready</span>
+                <div className="flex items-center gap-3 min-w-0">
+                  {imagePreview ? (
+                    <img src={imagePreview} alt="Uploaded QR target" className="w-12 h-12 shrink-0 object-contain rounded-xs bg-ink-lightCard dark:bg-ink-deepest border p-1" />
+                  ) : (
+                    <div className="w-12 h-12 shrink-0 rounded-xs bg-ink-lightCard dark:bg-ink-deepest border p-1 flex items-center justify-center text-ink-lightMuted dark:text-ink-muted" aria-hidden="true">
+                      <QrCode className="w-6 h-6" strokeWidth={1.5} />
+                    </div>
+                  )}
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="font-medium text-sm text-ink-lightText dark:text-ink-text truncate">{selectedImage.name}</span>
+                      <span className="text-xs font-mono text-risk-safe dark:text-risk-safeDark shrink-0">Ready</span>
                     </div>
                     <p className="text-xs text-ink-lightMuted dark:text-ink-muted font-mono tabular-nums mt-0.5">{(selectedImage.size / 1024).toFixed(1)} KB</p>
                   </div>
                 </div>
-                <button type="button" onClick={handleClearImage} className="p-1.5 rounded-xs text-ink-lightMuted dark:text-ink-muted hover:text-risk-phishing"><X className="w-4 h-4" strokeWidth={1.5} /></button>
+                <button
+                  type="button"
+                  onClick={handleClearImage}
+                  aria-label="Remove attached image"
+                  className="p-1.5 rounded-xs text-ink-lightMuted dark:text-ink-muted hover:text-risk-phishing shrink-0"
+                >
+                  <X className="w-4 h-4" strokeWidth={1.5} aria-hidden="true" />
+                </button>
               </div>
             )}
 
             <textarea
               ref={omnibarRef}
+              aria-label="URL, message, or QR context input"
               rows={effectiveType === 'message' || omnibarText.length > 80 ? 4 : 2}
               value={omnibarText}
               onChange={(e) => setOmnibarText(e.target.value)}
@@ -449,7 +523,7 @@ export function AnalyzePage() {
                     <RiskGauge score={result.risk_score} size={150} />
                     <span className="text-xs text-ink-lightMuted dark:text-ink-muted mt-2">Risk index</span>
                   </div>
-                  <div className="sm:col-span-2 space-y-4">
+                  <div className="sm:col-span-2 min-w-0 space-y-4">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className={`px-2.5 py-1 rounded-xs text-xs font-medium border ${
                         result.verdict === 'phishing' ? 'bg-risk-phishing/10 text-risk-phishing dark:text-risk-phishingDark border-risk-phishing/25'
@@ -458,7 +532,7 @@ export function AnalyzePage() {
                       }`}>{VERDICT_LABELS[result.verdict]}</span>
                       {result.scam_subtype && <span className="px-2.5 py-1 rounded-xs text-xs font-medium bg-ink-lightRaised dark:bg-ink-raised border">{SCAM_SUBTYPE_LABELS[result.scam_subtype] || result.scam_subtype}</span>}
                     </div>
-                    <div className="grid grid-cols-3 gap-3">
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
                       <div className="p-3 rounded-lg bg-ink-lightRaised/60 dark:bg-ink-raised/60 border">
                         <span className="text-xs text-ink-lightMuted dark:text-ink-muted block">Confidence</span>
                         <span className="text-2xl font-medium tabular-nums mt-1 block">{Math.round(result.confidence * 100)}%</span>
@@ -467,7 +541,7 @@ export function AnalyzePage() {
                         <span className="text-xs text-ink-lightMuted dark:text-ink-muted block">Rules fired</span>
                         <span className="text-2xl font-medium tabular-nums mt-1 block">{result.fired_rules.length}</span>
                       </div>
-                      <div className="p-3 rounded-lg bg-ink-lightRaised/60 dark:bg-ink-raised/60 border">
+                      <div className="col-span-2 sm:col-span-1 p-3 rounded-lg bg-ink-lightRaised/60 dark:bg-ink-raised/60 border">
                         <span className="text-xs text-ink-lightMuted dark:text-ink-muted block">Surface</span>
                         <span className="text-sm font-mono font-medium mt-2 block">{result.analysis_type}</span>
                       </div>
@@ -487,17 +561,17 @@ export function AnalyzePage() {
                     {imageMeta && (imageMeta.ocrDetected || imageMeta.upiDetails || imageMeta.decodedPayload) && (
                       <div className="p-3 rounded-md bg-ink-lightRaised/60 dark:bg-ink-raised/60 border space-y-1.5 text-xs">
                         {imageMeta.upiDetails && (
-                          <div className="font-mono">
-                            <span className="font-semibold">UPI Intent QR:</span> VPA `{imageMeta.upiDetails.payee_vpa || 'N/A'}`
+                          <div className="font-mono break-words">
+                            <span className="font-semibold">UPI Intent QR:</span> VPA <span className="font-semibold break-all">{imageMeta.upiDetails.payee_vpa || 'N/A'}</span>
                             {imageMeta.upiDetails.amount ? ` · Rs ${imageMeta.upiDetails.amount}` : ''}
                             {imageMeta.upiDetails.note ? ` · "${imageMeta.upiDetails.note}"` : ''}
                           </div>
                         )}
                         {imageMeta.decodedPayload && !imageMeta.upiDetails && (
-                          <div className="font-mono truncate"><span className="font-semibold">QR Payload:</span> {imageMeta.decodedPayload}</div>
+                          <div className="font-mono break-all" title={imageMeta.decodedPayload}><span className="font-semibold">QR Payload:</span> {imageMeta.decodedPayload}</div>
                         )}
                         {imageMeta.ocrDetected && imageMeta.ocrText && (
-                          <div><span className="font-semibold">Screenshot OCR Text:</span> <span className="font-mono text-ink-lightSecondary dark:text-ink-secondary">{imageMeta.ocrText}</span></div>
+                          <div className="min-w-0 break-words"><span className="font-semibold">Screenshot OCR Text:</span> <span className="font-mono break-words text-ink-lightSecondary dark:text-ink-secondary">{imageMeta.ocrText}</span></div>
                         )}
                       </div>
                     )}
@@ -521,7 +595,7 @@ export function AnalyzePage() {
                             onClick={() => feedbackMutation.mutate({ reqId: requestId, label: result.verdict === 'safe' ? 'phishing' : 'safe' })}
                             className="px-2.5 py-1 rounded-md border bg-ink-lightCard dark:bg-ink-card hover:bg-ink-lightRaised dark:hover:bg-ink-raised disabled:opacity-50"
                           >
-                            {result.verdict === 'safe' ? 'FlagMissedThreat' : 'FlagFalsePositive'}
+                            {result.verdict === 'safe' ? 'Flag missed threat' : 'Flag false positive'}
                           </button>
                         </div>
                       </div>
@@ -598,7 +672,7 @@ export function AnalyzePage() {
                 {result.extracted_entities.urls.length > 0 && (
                   <div className="p-3 rounded-md bg-ink-lightRaised/60 dark:bg-ink-raised/60 border">
                     <div className="font-medium mb-1.5">URLs ({result.extracted_entities.urls.length})</div>
-                    <ul className="space-y-1 font-mono">{result.extracted_entities.urls.map((u, i) => <li key={i} className="truncate text-ink-lightSecondary dark:text-ink-secondary">{u}</li>)}</ul>
+                    <ul className="space-y-1 font-mono">{result.extracted_entities.urls.map((u, i) => <li key={i} className="break-all text-ink-lightSecondary dark:text-ink-secondary">{u}</li>)}</ul>
                   </div>
                 )}
                 {result.extracted_entities.phone_numbers.length > 0 && (
@@ -607,12 +681,38 @@ export function AnalyzePage() {
                     <div className="font-mono tabular-nums text-ink-lightSecondary dark:text-ink-secondary">{result.extracted_entities.phone_numbers.join(', ')}</div>
                   </div>
                 )}
+                {result.extracted_entities.email_addresses.length > 0 && (
+                  <div className="p-3 rounded-md bg-ink-lightRaised/60 dark:bg-ink-raised/60 border">
+                    <div className="font-medium mb-1.5">Emails / UPI VPAs ({result.extracted_entities.email_addresses.length})</div>
+                    <div className="font-mono break-all text-ink-lightSecondary dark:text-ink-secondary">{result.extracted_entities.email_addresses.join(', ')}</div>
+                  </div>
+                )}
+                {result.extracted_entities.money_amounts.length > 0 && (
+                  <div className="p-3 rounded-md bg-ink-lightRaised/60 dark:bg-ink-raised/60 border">
+                    <div className="font-medium mb-1.5">Money amounts</div>
+                    <div className="font-mono tabular-nums text-ink-lightSecondary dark:text-ink-secondary">{result.extracted_entities.money_amounts.join(', ')}</div>
+                  </div>
+                )}
+                {result.extracted_entities.otps.length > 0 && (
+                  <div className="p-3 rounded-md bg-ink-lightRaised/60 dark:bg-ink-raised/60 border">
+                    <div className="font-medium mb-1.5">OTP / PIN tokens</div>
+                    <div className="font-mono tabular-nums text-ink-lightSecondary dark:text-ink-secondary">{result.extracted_entities.otps.join(', ')}</div>
+                  </div>
+                )}
                 {result.extracted_entities.brands.length > 0 && (
                   <div className="p-3 rounded-md bg-ink-lightRaised/60 dark:bg-ink-raised/60 border">
                     <div className="font-medium mb-1.5">Brands</div>
                     <div className="flex flex-wrap gap-1.5">{result.extracted_entities.brands.map((b, i) => <span key={i} className="px-2 py-0.5 rounded-xs bg-ink-lightCard dark:bg-ink-card border">{b}</span>)}</div>
                   </div>
                 )}
+                {result.extracted_entities.urls.length === 0 &&
+                  result.extracted_entities.phone_numbers.length === 0 &&
+                  result.extracted_entities.email_addresses.length === 0 &&
+                  result.extracted_entities.money_amounts.length === 0 &&
+                  result.extracted_entities.otps.length === 0 &&
+                  result.extracted_entities.brands.length === 0 && (
+                    <p className="text-xs text-ink-lightMuted py-4 text-center">No entities extracted</p>
+                  )}
               </div>
             </div>
 
@@ -626,12 +726,12 @@ export function AnalyzePage() {
                   <p className="text-xs text-ink-lightMuted py-4 text-center">No heuristic rules triggered</p>
                 ) : result.fired_rules.map((rule, idx) => (
                   <div key={idx} className="p-3.5 rounded-lg bg-ink-lightRaised/50 dark:bg-ink-raised/50 border text-xs flex items-start justify-between gap-3">
-                    <div className="flex items-start gap-2.5">
+                    <div className="flex items-start gap-2.5 min-w-0">
                       <SeverityBadge severity={rule.severity} />
-                      <div>
-                        <p className="font-medium">{rule.name}</p>
-                        <p className="text-ink-lightSecondary dark:text-ink-secondary mt-0.5">{rule.description}</p>
-                        {rule.matched_value && <p className="font-mono text-ink-lightMuted mt-1">Token: {rule.matched_value}</p>}
+                      <div className="min-w-0 break-words">
+                        <p className="font-medium break-words">{rule.name}</p>
+                        <p className="text-ink-lightSecondary dark:text-ink-secondary mt-0.5 break-words">{rule.description}</p>
+                        {rule.matched_value && <p className="font-mono text-ink-lightMuted mt-1 break-words">Token: {rule.matched_value}</p>}
                       </div>
                     </div>
                     <span className={`font-mono tabular-nums font-medium shrink-0 ${rule.weight < 0 ? 'text-risk-safe dark:text-risk-safeDark' : 'text-risk-phishing dark:text-risk-phishingDark'}`}>
@@ -659,7 +759,7 @@ export function AnalyzePage() {
                 </div>
               </div>
               <div className="card-body grid grid-cols-1 md:grid-cols-3 gap-4">
-                {result.advice.sort((a, b) => a.priority - b.priority).map((item, idx) => (
+                {[...result.advice].sort((a, b) => a.priority - b.priority).map((item, idx) => (
                   <div key={idx} className="p-4 rounded-lg bg-ink-lightRaised/50 dark:bg-ink-raised/50 border space-y-1.5">
                     <div className="flex items-center gap-2">
                       <span className="w-5 h-5 rounded-xs bg-ink-lightCard dark:bg-ink-card border flex items-center justify-center text-xs font-mono tabular-nums font-medium">{item.priority}</span>
@@ -671,12 +771,12 @@ export function AnalyzePage() {
               </div>
             </div>
 
-            {result.analysis_type === 'message' && omnibarText && (
+            {result.analysis_type === 'message' && submittedText && (
               <div className="card lg:col-span-3">
                 <div className="card-header"><h3 className="text-sm font-medium">Matched phrases in message</h3></div>
                 <div className="card-body space-y-4">
                   <MessageHighlighter
-                    text={omnibarText}
+                    text={submittedText}
                     suspiciousPhrases={result.fired_rules.filter((r) => r.matched_value).map((r) => ({ text: r.matched_value!, reason: r.description, severity: r.severity, startIndex: 0, endIndex: r.matched_value!.length }))}
                   />
                   <SuspiciousPhraseLegend phrases={result.fired_rules.filter((r) => r.matched_value).map((r) => ({ text: r.matched_value!, reason: r.description, severity: r.severity, startIndex: 0, endIndex: r.matched_value!.length }))} />
