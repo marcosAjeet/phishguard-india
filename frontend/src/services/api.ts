@@ -12,6 +12,14 @@ const client = axios.create({
   timeout: 15000,
 });
 
+client.interceptors.response.use((response) => {
+  const ct = String(response.headers?.['content-type'] || '').toLowerCase();
+  if (typeof response.data === 'string' || ct.includes('text/html')) {
+    throw new Error('Backend API unavailable (set VITE_API_BASE_URL to your deployed FastAPI server).');
+  }
+  return response;
+});
+
 interface ApiErrorPayload {
   detail?: string | Array<{ msg?: string }>;
   error?: { message?: string };
