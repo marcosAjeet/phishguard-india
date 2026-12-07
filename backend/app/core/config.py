@@ -23,6 +23,7 @@ class Settings(BaseSettings):
         "http://localhost:5173",
         "http://127.0.0.1:5173",
     ]
+    CORS_ORIGIN_REGEX: str | None = r"^https://[a-zA-Z0-9-]+\.vercel\.app$"
 
     # Risk score thresholds (0-30 Safe, 31-60 Suspicious, 61-100 Phishing)
     SAFE_MAX_SCORE: int = 30
