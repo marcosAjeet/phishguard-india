@@ -24,9 +24,9 @@ export function AboutPage() {
               </p>
             </div>
           </div>
-          <div className="flex items-center gap-2 shrink-0">
-            <a href="tel:1930" className="btn-danger h-8 px-3 text-xs"><PhoneCall className="w-3.5 h-3.5" strokeWidth={1.5} /><span>Call 1930</span></a>
-            <a href="https://cybercrime.gov.in" target="_blank" rel="noopener noreferrer" className="btn-outline h-8 px-3 text-xs"><ExternalLink className="w-3.5 h-3.5" strokeWidth={1.5} /><span>Portal</span></a>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <a href="tel:1930" className="btn-danger h-8 px-3 text-xs"><PhoneCall className="w-3.5 h-3.5" strokeWidth={1.5} aria-hidden="true" /><span>Call 1930</span></a>
+            <a href="https://cybercrime.gov.in" target="_blank" rel="noopener noreferrer" className="btn-outline h-8 px-3 text-xs"><ExternalLink className="w-3.5 h-3.5" strokeWidth={1.5} aria-hidden="true" /><span>Portal</span></a>
           </div>
         </div>
       </div>
@@ -38,7 +38,7 @@ export function AboutPage() {
             { icon: Shield, title: 'Regulatory domain whitelist', desc: 'Validates .bank.in, .gov.in, and .sbi institutional domains.' },
             { icon: Code, title: 'Random Forest URL classifier', desc: 'Evaluates static lexical, entropy, and host features.' },
             { icon: Eye, title: 'Explainable attribution', desc: 'Separates threat risk factors from safety indicators.' },
-            { icon: Lock, title: 'Hinglish NLP engine', desc: 'Covers 11 Indian fraud vectors including KYC, UPI, and utility scams.' },
+            { icon: Lock, title: 'Hinglish NLP engine', desc: 'Covers 13 Indian fraud vectors including KYC, UPI, and utility scams.' },
             { icon: BookOpen, title: 'QR code inspection', desc: 'Extracts embedded payloads from QR screenshots via OpenCV.' },
             { icon: Heart, title: 'PII masking & privacy', desc: 'Masks phone numbers, emails, OTPs, and UPI IDs before SQLite storage.' },
           ].map((f) => (
