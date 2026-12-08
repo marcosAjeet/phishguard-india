@@ -5,6 +5,7 @@ import {
   Shield, History, BarChart3, FileText, Brain, Info,
   Menu, X, Sun, Moon, Github, PhoneCall, ExternalLink,
 } from 'lucide-react';
+import { api } from '../../services/api';
 
 const navigation = [
   { name: 'Inspect', href: '/analyze', icon: Shield },
@@ -22,12 +23,23 @@ export function Layout({ children }: { children?: React.ReactNode } = {}) {
   const [isDark, setIsDark] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [emergencyModalOpen, setEmergencyModalOpen] = useState(false);
+  const [backendReady, setBackendReady] = useState<boolean | null>(null);
   const location = useLocation();
 
   const mobileDrawerRef = useRef<HTMLElement>(null);
   const emergencyModalRef = useRef<HTMLDivElement>(null);
   const lastFocusRef = useRef<HTMLElement | null>(null);
   const wasOverlayOpenRef = useRef(false);
+
+  useEffect(() => {
+    let active = true;
+    api.warmUp().then((ok) => {
+      if (active) setBackendReady(ok);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     const savedTheme = localStorage.getItem('theme');
@@ -173,8 +185,16 @@ export function Layout({ children }: { children?: React.ReactNode } = {}) {
 
           <div className="flex items-center gap-2 shrink-0">
             <span className="hidden xl:inline-flex items-center gap-2 px-2.5 h-8 text-xs font-mono tabular-nums text-ink-lightMuted dark:text-ink-muted">
-              <span className="w-1.5 h-1.5 rounded-full bg-risk-safe dark:bg-risk-safeDark" aria-hidden="true" />
-              Hybrid ML + Rules
+              <span
+                className={clsx(
+                  'w-1.5 h-1.5 rounded-full',
+                  backendReady === null
+                    ? 'bg-risk-suspicious dark:bg-risk-suspiciousDark animate-pulse'
+                    : 'bg-risk-safe dark:bg-risk-safeDark'
+                )}
+                aria-hidden="true"
+              />
+              {backendReady === null ? 'Waking backend...' : 'Hybrid ML + Rules'}
             </span>
 
             <button

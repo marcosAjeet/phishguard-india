@@ -7,18 +7,41 @@ const apiBaseUrl = rawApiBase
     : `${rawApiBase}/api/v1`
   : '/api/v1';
 
+const healthUrl = rawApiBase
+  ? `${rawApiBase.replace(/\/api\/v1$/, '')}/health`
+  : '/health';
+
 const client = axios.create({
   baseURL: apiBaseUrl,
-  timeout: 15000,
+  timeout: 65000,
 });
 
-client.interceptors.response.use((response) => {
-  const ct = String(response.headers?.['content-type'] || '').toLowerCase();
-  if (typeof response.data === 'string' || ct.includes('text/html')) {
-    throw new Error('Backend API unavailable (set VITE_API_BASE_URL to your deployed FastAPI server).');
+client.interceptors.response.use(
+  (response) => {
+    const ct = String(response.headers?.['content-type'] || '').toLowerCase();
+    if (typeof response.data === 'string' || ct.includes('text/html')) {
+      throw new Error('Backend API unavailable (set VITE_API_BASE_URL to your deployed FastAPI server).');
+    }
+    return response;
+  },
+  async (error) => {
+    const cfg = error?.config as (typeof error.config & { __retried?: boolean }) | undefined;
+    const status = error?.response?.status;
+    const isColdStartRetryable =
+      !error?.response ||
+      error?.code === 'ECONNABORTED' ||
+      status === 502 ||
+      status === 503 ||
+      status === 504;
+
+    if (cfg && !cfg.__retried && isColdStartRetryable) {
+      cfg.__retried = true;
+      await new Promise((resolve) => setTimeout(resolve, 2500));
+      return client.request(cfg);
+    }
+    return Promise.reject(error);
   }
-  return response;
-});
+);
 
 interface ApiErrorPayload {
   detail?: string | Array<{ msg?: string }>;
@@ -46,7 +69,7 @@ export function getApiErrorMessage(error: unknown, fallback = 'Request failed'):
       return data.message;
     }
     if (error.code === 'ECONNABORTED') {
-      return 'Request timed out. Please try again.';
+      return 'Request timed out while waking backend server. Please try again in a few seconds.';
     }
     return error.message || fallback;
   }
@@ -81,7 +104,7 @@ export const api = {
     const form = new FormData();
     form.append('file', file);
     const { data } = await client.post('/analyze/image', form, {
-      timeout: 30000,
+      timeout: 90000,
     });
     return data;
   },
@@ -135,7 +158,16 @@ export const api = {
   },
 
   getEvaluation: async () => {
-    const { data } = await client.get('/evaluation', { timeout: 60000 });
+    const { data } = await client.get('/evaluation', { timeout: 65000 });
     return data;
+  },
+
+  warmUp: async (): Promise<boolean> => {
+    try {
+      const res = await axios.get(healthUrl, { timeout: 75000 });
+      return res.status === 200 && typeof res.data === 'object';
+    } catch {
+      return false;
+    }
   },
 };
