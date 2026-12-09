@@ -162,9 +162,9 @@ def test_medallion_pipeline_idempotency(tmp_path):
 
     run1 = build_medallion_datasets(work_root)
     run2 = build_medallion_datasets(work_root)
-    assert run1["bronze_count"] >= 120
-    assert run1["silver_count"] >= 120
-    assert run1["gold_count"] >= 120
+    assert run1["bronze_count"] >= 1700
+    assert run1["silver_count"] >= 1700
+    assert run1["gold_count"] >= 1700
     assert run1["url_gold_count"] >= 120
     assert run1["gold_count"] == run2["gold_count"]
     assert run1["url_gold_count"] == run2["url_gold_count"]
@@ -1211,6 +1211,29 @@ def test_m1_r5_upi_vpa_and_hyphen_handle_or_bypass():
 
     assert _CONCRETE_CONTACT_TARGET_RE.search("via unknown links") is None
     assert _CONCRETE_CONTACT_TARGET_RE.search("send your OTP to @x") is None
+
+
+def test_huggingface_multilingual_dataset_integration():
+    from app.services.ml_models import get_ml_models
+
+    models = get_ml_models(force_reload=True)
+    # 1. Hindi Devanagari scam vs safe discrimination learned from HF audited corpus
+    scam_prob, _ = models.predict_text_prob(
+        "Hey Rahul, कल के लॉटरी ड्रॉ में तुम्हारा नाम आया था, अब सिर्फ ₹5,000 का prize claim करो!"
+    )
+    safe_prob, _ = models.predict_text_prob(
+        "Vanakkam! Ungaloda Amazon order AWB 849201847 inniku delivery aagum. Thank you for shopping."
+    )
+    assert scam_prob > 0.70
+    assert safe_prob < 0.35
+
+    eval_resp = client.get("/api/v1/evaluation")
+    assert eval_resp.status_code == 200
+    ev = eval_resp.json()
+    assert ev["promotion_gate"]["passed"] is True
+    assert ev["message_model"]["samples"] >= 1700
+    assert ev["message_model"]["pr_auc"] >= 0.95
+
 
 
 

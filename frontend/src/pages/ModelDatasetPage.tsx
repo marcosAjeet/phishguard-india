@@ -28,7 +28,8 @@ const externalDatasets = [
   { name: 'PhiUSIIL Phishing URL Dataset', source: 'UCI Machine Learning Repository', type: 'Lexical, DNS, and host features', size: '200,000+ URLs', license: 'MIT' },
   { name: 'UCI SMS Spam Collection', source: 'archive.ics.uci.edu', type: 'Ham vs. spam SMS messages', size: '5,574 SMS', license: 'CC BY 4.0' },
   { name: 'Kaggle Phishing Emails', source: 'kaggle.com/datasets/subhajournal/phishingemails', type: 'Safe vs. phishing email corpus', size: '18,650+ emails', license: 'Public' },
-  { name: 'India Cyber Threat Gold Corpus', source: 'PhishGuard Medallion Pipeline', type: 'Hinglish, English & URL lures + feedback', size: '120 messages + 120 URLs', license: 'MIT' },
+  { name: 'Indian Scam SMS (Audited HF)', source: 'huggingface.co/datasets/bhavya2910/indian-scam-sms-synthetic-audited', type: 'Multilingual en, hi, ta, te, bn, mr & Hinglish SMS', size: '1,580 SMS', license: 'CC BY 4.0' },
+  { name: 'India Cyber Threat Gold Corpus', source: 'PhishGuard Medallion Pipeline', type: 'Curated + HF audited SMS & URLs + feedback', size: '1,700 messages + 120 URLs', license: 'MIT' },
 ];
 
 const pct = (v?: number) => (typeof v === 'number' ? `${(v * 100).toFixed(1)}%` : '—');
@@ -120,7 +121,7 @@ export function ModelDatasetPage() {
               <Brain className="w-4 h-4 text-ink-lightMuted shrink-0" strokeWidth={1.5} aria-hidden="true" />
               <div className="min-w-0">
                 <h3 className="text-sm font-medium truncate">Scam message NLP (Word+Char TF-IDF + LogReg)</h3>
-                <p className="text-xs font-mono text-ink-lightMuted truncate">Word 1-2 + char_wb 3-5 n-grams · {msgM?.samples ?? 120} Gold rows</p>
+                <p className="text-xs font-mono text-ink-lightMuted truncate">Word 1-2 + char_wb 3-5 n-grams · {msgM?.samples ?? 1700} Gold rows</p>
               </div>
             </div>
             <span className="text-xs font-mono tabular-nums text-ink-lightSecondary shrink-0 whitespace-nowrap">

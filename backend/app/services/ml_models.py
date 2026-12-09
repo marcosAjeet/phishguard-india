@@ -112,14 +112,14 @@ def extract_url_features(url: str) -> List[float]:
 
 
 def build_text_pipeline() -> Pipeline:
-    """Word (1-2) + char_wb (3-5) TF-IDF union for Hinglish & obfuscation resilience."""
+    """Word (1-2) + char_wb (3-5) TF-IDF union for multilingual Indian SMS & obfuscation resilience."""
     features = FeatureUnion(
         [
-            ("word_tfidf", TfidfVectorizer(ngram_range=(1, 2), sublinear_tf=True, max_features=4000)),
-            ("char_tfidf", TfidfVectorizer(analyzer="char_wb", ngram_range=(3, 5), sublinear_tf=True, max_features=5000)),
+            ("word_tfidf", TfidfVectorizer(ngram_range=(1, 2), sublinear_tf=True, max_features=10000)),
+            ("char_tfidf", TfidfVectorizer(analyzer="char_wb", ngram_range=(3, 5), sublinear_tf=True, max_features=15000)),
         ]
     )
-    base_lr = LogisticRegression(C=2.0, class_weight="balanced", max_iter=1000, random_state=42)
+    base_lr = LogisticRegression(C=2.5, class_weight="balanced", max_iter=1000, random_state=42)
     return Pipeline([("features", features), ("clf", base_lr)])
 
 

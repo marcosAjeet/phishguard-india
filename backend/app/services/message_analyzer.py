@@ -156,6 +156,16 @@ INDIAN_BRANDS = [
 ]
 
 _LEET_MAP = str.maketrans({"0": "o", "1": "i", "3": "e", "4": "a", "5": "s", "7": "t", "@": "a", "$": "s"})
+_OBFUSCATED_CHAR_RUN_RE = re.compile(
+    r"(?<![a-z0-9])[a-z0-9](?: [a-z0-9]){2,}(?![a-z0-9])"
+    r"|\b[a-z0-9](?:[.\-_][a-z0-9]){2,}\b",
+    re.IGNORECASE,
+)
+
+
+def _find_obfuscated_tokens(text: str) -> List[str]:
+    """Detect deliberate spaced or punctuated single-letter obfuscations containing letters."""
+    return [m.group(0) for m in _OBFUSCATED_CHAR_RUN_RE.finditer(text) if any(c.isalpha() for c in m.group(0))]
 
 
 def clean_message_text(text: str) -> str:
@@ -611,6 +621,37 @@ def analyze_message_heuristics(text: str) -> Dict:
                 weight=20.0,
                 description="Asks victim to call a 10-digit personal mobile number instead of an official helpline.",
                 matched_value=entities.phone_numbers[0],
+            )
+        )
+        points += 20.0
+
+    obfuscated_tokens = _find_obfuscated_tokens(text)
+    if obfuscated_tokens and not is_genuine_warning and (
+        matched_urgency
+        or matched_threats
+        or matched_lures
+        or matched_solicitation
+        or policy_combo
+        or has_external_url
+        or bool(entities.phone_numbers)
+    ):
+        rules.append(
+            FiredRule(
+                rule_id="MSG_TEXT_OBFUSCATION",
+                name="Character Spacing / Symbol Obfuscation",
+                severity=Severity.MEDIUM,
+                weight=20.0,
+                description="Uses spaced-out or punctuated characters to evade keyword scam filters.",
+                matched_value=obfuscated_tokens[0],
+            )
+        )
+        xai.append(
+            XAIAttributionItem(
+                name="Filter-Evasion Obfuscation",
+                category="threat",
+                impact=0.20,
+                description="Deliberately spaces or separates letters in scam triggers.",
+                evidence=obfuscated_tokens[0],
             )
         )
         points += 20.0

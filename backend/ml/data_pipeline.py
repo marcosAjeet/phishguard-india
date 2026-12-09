@@ -12,6 +12,22 @@ from typing import Dict, List
 
 VALID_LABELS = {"safe", "suspicious", "phishing"}
 
+HF_LABEL_MAP = {
+    "scam": "phishing",
+    "phish": "phishing",
+}
+
+SCAM_TYPE_MAP = {
+    "none": "benign",
+    "fake_kyc": "kyc_bank_block",
+    "fake_bank_otp": "otp_theft",
+    "courier_customs": "fake_courier_post",
+    "loan_offer": "loan_app_threats",
+    "job_offer": "job_wfh",
+    "lottery": "lottery_kbc",
+    "electricity_bill": "electricity_bill",
+}
+
 
 def _build_messages_layers(
     samples_dir: Path,
@@ -22,17 +38,22 @@ def _build_messages_layers(
 ) -> Dict[str, int]:
     bronze_rows: List[Dict] = []
 
-    for csv_file in sorted(samples_dir.glob("messages*.csv")):
+    sample_files = sorted(samples_dir.glob("messages*.csv")) + sorted(samples_dir.glob("hf_*.csv"))
+    for csv_file in sample_files:
         with csv_file.open("r", encoding="utf-8", newline="") as f:
             reader = csv.DictReader(f)
             for row in reader:
+                raw_label = (row.get("label") or "").strip().lower()
+                norm_label = HF_LABEL_MAP.get(raw_label, raw_label)
+                raw_subtype = (row.get("scam_subtype") or row.get("scam_type") or "unknown").strip().lower()
+                norm_subtype = SCAM_TYPE_MAP.get(raw_subtype, raw_subtype or "unknown")
                 bronze_rows.append(
                     {
-                        "source_id": row.get("id", ""),
+                        "source_id": row.get("id") or row.get("row_id") or "",
                         "text": row.get("text", ""),
-                        "label": row.get("label", ""),
-                        "scam_subtype": row.get("scam_subtype", "unknown") or "unknown",
-                        "language": row.get("language", "en") or "en",
+                        "label": norm_label,
+                        "scam_subtype": norm_subtype,
+                        "language": (row.get("language") or "en").strip() or "en",
                         "_ingested_at": ingested_at,
                         "_source_file": csv_file.name,
                     }
